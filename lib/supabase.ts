@@ -1,0 +1,7 @@
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { createClient } from '@supabase/supabase-js';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+export async function db(){const jar=await cookies();const url=process.env.NEXT_PUBLIC_SUPABASE_URL;const key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;if(!url||!key)throw new Error('Configure Supabase in .env.local');return createServerClient(url,key,{cookies:{getAll:()=>jar.getAll(),setAll(items: {name:string;value:string;options:CookieOptions}[]){try{items.forEach(({name,value,options})=>jar.set(name,value,options));}catch{}}}})}
+export function adminClient(){return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false,autoRefreshToken:false}})}
+export async function authorize(role?:string){const client=await db();const {data:{user}}=await client.auth.getUser();if(!user)redirect('/login');const {data:profile}=await client.from('profiles').select('*').eq('id',user.id).single();if(!profile?.active)redirect('/login?error=Account+unavailable');if(profile.role==='participant'&&!profile.email_verified)redirect('/login?error=Email+verification+required');if(role&&profile.role!==role)redirect('/'+profile.role+'/dashboard');return {client,user,profile};}

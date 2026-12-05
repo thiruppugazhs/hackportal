@@ -1,0 +1,10 @@
+export function rank<T extends {score:number;name:string}>(rows:T[]):(T&{rank:number})[];
+type Team={id:string;number:number;name:string;status:string};
+type Round={id:string;name:string};
+type Eligible={round_id:string;team_id:string};
+type Assignment={round_id:string;judge_id:string};
+type Evaluation=Eligible&{marks:number|string;submitted:boolean};
+type Override=Eligible&{marks:number|string};
+type Score={round_id:string;round:string;average:number|null;score:number|null;complete:boolean;evaluated:number;expected:number};
+type Ranking={id:string;name:string;number:number;score:number;provisional:boolean;scores:Score[];rank:number};
+export function calculate(teams:Team[],rounds:Round[],eligible:Eligible[],assignments:Assignment[],evaluations:Evaluation[],overrides:Override[],scope?:string):Ranking[];

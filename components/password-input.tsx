@@ -1,0 +1,4 @@
+'use client';
+import {useState} from 'react';
+import {Eye,EyeOff} from 'lucide-react';
+export default function PasswordInput({name='password',label='Password',minLength=8,autoComplete='current-password'}:{name?:string;label?:string;minLength?:number;autoComplete?:string}){const [visible,setVisible]=useState(false);return <label>{label}<div style={{position:'relative'}}><input name={name} type={visible?'text':'password'} required minLength={minLength} autoComplete={autoComplete} style={{paddingRight:46}}/><button type="button" onClick={()=>setVisible(v=>!v)} aria-label={visible?'Hide password':'Show password'} aria-pressed={visible} title={visible?'Hide password':'Show password'} style={{position:'absolute',right:7,top:'50%',transform:'translateY(-50%)',display:'grid',placeItems:'center',width:34,height:34,border:0,background:'transparent',color:'#64748b',borderRadius:6}}>{visible?<EyeOff size={19}/>:<Eye size={19}/>}</button></div></label>}
