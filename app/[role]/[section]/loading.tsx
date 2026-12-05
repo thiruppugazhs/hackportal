@@ -1,1 +1,0 @@
-export default function Loading(){return <div className="loading-workspace" role="status" aria-live="polite"><div className="loading-title">Loading workspace…</div><div className="grid">{[0,1,2].map(i=><div className="card skeleton" key={i}/>)}</div><div className="card skeleton skeleton-large"/></div>}
