@@ -12,6 +12,10 @@ Single-event management portal. Next.js App Router, TypeScript, Tailwind CSS, Su
 
 ## Workflow
 
+### Live participant and judge updates
+
+Apply `004_workspace_realtime.sql` once in Supabase. It publishes lightweight, role-protected change notifications; connected workspaces automatically fetch fresh, authorized data for the affected module. A periodic revision check also recovers missed notifications after a disconnect. Draft problems and unpublished leaderboard scores are never included in the notification payload. Published leaderboard snapshots remain frozen until the organizer republishes.
+
 ### Email verification
 
 Apply migration `003_email_verification.sql` before deploying the OTP flows. Configure `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` (a verified sender in Brevo), and optionally `BREVO_SENDER_NAME` and a dedicated random `OTP_HMAC_KEY` in `.env.local` or server environment. Do not expose these variables publicly. Disable direct public Auth signup in the Supabase dashboard; the portal creates participant accounts server-side after email verification. OTPs expire in ten minutes; requests are limited per email and purpose, and verification allows five attempts per code. Publishing a problem makes it visible; enabling problem selection separately allows registered participants to request a second email OTP and reserve a slot only after verification. Migration 003 disables selection until the organizer explicitly enables it.
