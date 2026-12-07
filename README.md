@@ -12,6 +12,10 @@ Single-event management portal. Next.js App Router, TypeScript, Tailwind CSS, Su
 
 ## Workflow
 
+### Performance migration
+
+Apply `005_workspace_performance.sql` to batch each workspace module's data in one request. The function runs under the signed-in user's existing row-level security policies; it does not expose private data or cache it across accounts. Older deployments continue to use the previous table queries until this migration is installed.
+
 ### Live participant and judge updates
 
 Apply `004_workspace_realtime.sql` once in Supabase. It publishes lightweight, role-protected change notifications; connected workspaces automatically fetch fresh, authorized data for the affected module. A periodic revision check also recovers missed notifications after a disconnect. Draft problems and unpublished leaderboard scores are never included in the notification payload. Published leaderboard snapshots remain frozen until the organizer republishes.
