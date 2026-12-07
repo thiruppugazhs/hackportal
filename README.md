@@ -12,6 +12,10 @@ Single-event management portal. Next.js App Router, TypeScript, Tailwind CSS, Su
 
 ## Workflow
 
+### Notification center
+
+Apply `006_notifications.sql` once after the earlier migrations. It records role/recipient-scoped notifications and read receipts, with published announcements delivered via native browser notifications when the recipient opts in. Other operation notifications stay in the portal, with a notification list and short in-page alerts. Click the notification bell and enable system announcements on HTTPS. The connected open portal tab delivers live notifications; receiving entirely new announcements while all tabs are closed would require Web Push subscriptions and a server-side push sender, which this implementation does not yet include.
+
 ### Performance migration
 
 Apply `005_workspace_performance.sql` to batch each workspace module's data in one request. The function runs under the signed-in user's existing row-level security policies; it does not expose private data or cache it across accounts. Older deployments continue to use the previous table queries until this migration is installed.
