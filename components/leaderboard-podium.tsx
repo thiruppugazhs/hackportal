@@ -1,6 +1,6 @@
 'use client';
 
-import {Crown,Sparkles} from 'lucide-react';
+import {Crown} from 'lucide-react';
 import {getTeamAvatar} from '@/lib/team-avatars.mjs';
 
 export type PodiumEntry = {
@@ -80,7 +80,7 @@ export default function LeaderboardPodium({
               <div className="podium-crest-wrap">
                 {place === 1 && (
                   <span className="podium-crown" aria-hidden="true">
-                    <Crown size={24} strokeWidth={2.1} />
+                    <Crown size={22} strokeWidth={2.1} />
                   </span>
                 )}
                 <div className="podium-avatar-badge">
@@ -90,9 +90,6 @@ export default function LeaderboardPodium({
                     alt={`${entry.name} — ${avatar.name} avatar`}
                     className="podium-avatar-img"
                   />
-                </div>
-                <div className="podium-stars" aria-hidden="true">
-                  <Sparkles size={13} />
                 </div>
               </div>
 
