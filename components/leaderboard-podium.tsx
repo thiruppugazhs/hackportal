@@ -114,10 +114,11 @@ export default function LeaderboardPodium({
         ref={fullscreenButtonRef}
         type="button"
         className="podium-fullscreen-toggle"
+        aria-label="Fullscreen"
+        aria-pressed={Boolean(fullscreen)}
         onClick={toggleFullscreen}
       >
         <FullscreenIcon size={16} aria-hidden="true" />
-        {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
       </button>
       <div className="podium-backdrop" aria-hidden="true">
         <span className="podium-beam podium-beam-center" />
