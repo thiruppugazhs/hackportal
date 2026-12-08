@@ -1,6 +1,7 @@
 'use client';
 
 import {Crown} from 'lucide-react';
+import PodiumCelebration from '@/components/podium-celebration';
 import {getTeamAvatar} from '@/lib/team-avatars.mjs';
 
 export type PodiumEntry = {
@@ -40,6 +41,7 @@ export default function LeaderboardPodium({
 }: LeaderboardPodiumProps) {
   const hasExplicitSlots = entries.some((item) => item.slot !== undefined);
   const showPoppers = !revealedPlaces || revealedPlaces.length > 0;
+  const burstKey = (revealedPlaces ?? adminRevealedPlaces ?? []).join('-');
 
   if (!entries.length && (!revealedPlaces || revealedPlaces.length === 0)) return null;
 
@@ -55,12 +57,7 @@ export default function LeaderboardPodium({
         <span className="podium-mote podium-mote-4" />
         <span className="podium-mote podium-mote-5" />
         <span className="podium-mote podium-mote-6" />
-        {showPoppers && (
-          <>
-            <span className="podium-burst podium-burst-left" />
-            <span className="podium-burst podium-burst-right" />
-          </>
-        )}
+        {showPoppers && <PodiumCelebration key={burstKey} />}
       </div>
 
       <div className="podium-arena">
