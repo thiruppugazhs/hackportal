@@ -38,7 +38,7 @@ function random(min: number, max: number) {
   return min + Math.random() * (max - min);
 }
 
-function createBurst(firingTime: number, compact: boolean) {
+function createBurst(firingTime: number, compact: boolean, verticalBoost: number) {
   const counts = compact ? [66, 10, 12] : [100, 16, 20];
   const kinds = ['paper', 'ribbon', 'spark'] as const;
 
@@ -55,7 +55,7 @@ function createBurst(firingTime: number, compact: boolean) {
         delay: firingTime + random(0, spark ? .055 : .28),
         life: spark ? random(.2, .48) : random(1.9, 2.85),
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
+        vy: Math.sin(angle) * speed * verticalBoost,
         drag: random(.95, 1.65),
         gravity: spark ? 70 : random(165, 255),
         size: spark ? random(.6, 1.55) : random(3.5, ribbon ? 7 : 10),
@@ -248,9 +248,11 @@ export default function PodiumCelebration() {
       resize();
       if (motion.matches || !hasEnteredView) return;
 
+      const compact = width < 680;
+      const verticalBoost = compact ? 1.65 : 1.5;
       bursts = [0, 1].map(() =>
         FIRING_TIMES.flatMap((delay, volley) =>
-          createBurst(delay, width < 680 || volley > 0),
+          createBurst(delay, compact || volley > 0, verticalBoost),
         ),
       );
       duration = Math.max(...bursts.flat().map((piece) => piece.delay + piece.life)) + .07;

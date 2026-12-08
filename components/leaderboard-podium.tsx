@@ -56,7 +56,6 @@ export default function LeaderboardPodium({
         <span className="podium-mote podium-mote-4" />
         <span className="podium-mote podium-mote-5" />
         <span className="podium-mote podium-mote-6" />
-        {showPoppers && <PodiumCelebration key={burstKey} />}
       </div>
 
       <div className="podium-arena">
@@ -145,6 +144,7 @@ export default function LeaderboardPodium({
         <h2>{title}</h2>
         {subtitle && <p>{subtitle}</p>}
       </footer>
+      {showPoppers && <PodiumCelebration key={burstKey} />}
     </section>
   );
 }
