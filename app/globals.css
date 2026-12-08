@@ -94,8 +94,10 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 .otp-boxes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(6px,1.5vw,10px);width:100%}
 .otp-box{height:52px;min-height:52px;padding:0!important;text-align:center;background:var(--surface);border:1.5px solid #cfd8e7;border-radius:11px;font:700 22px/1 var(--font-mono);color:var(--ink);caret-color:#b27d00;transition:border-color .15s,box-shadow .15s,background .15s}
 .otp-box:focus{border-color:#b27d00;box-shadow:0 0 0 3px var(--primary-soft)}
-.otp-back-link{display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:0;border:0;background:transparent;color:var(--primary-dark);font-size:13px;font-weight:650}
-.otp-back-link:hover{text-decoration:underline;text-underline-offset:3px}
+.otp-email-inline{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:8px;max-width:100%}
+.otp-email-inline strong{color:var(--ink);overflow-wrap:anywhere}
+.otp-edit-inline{padding:0;border:0;background:transparent;color:var(--primary-dark);font-size:13px;font-weight:650;white-space:nowrap}
+.otp-edit-inline:hover{text-decoration:underline;text-underline-offset:3px}
 @media(max-width:420px){.account .profile-menu .avatar,.account .profile-link .avatar{display:grid;width:30px;height:30px}}
 
 /* Record workspaces */

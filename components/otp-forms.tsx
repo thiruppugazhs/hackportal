@@ -1,8 +1,8 @@
 'use client';
 
 import {useRef,useState,useTransition} from 'react';
+import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {ArrowLeft} from 'lucide-react';
 import {requestSignupOtp,signup,requestSelectionOtp,choose} from '@/app/actions';
 import PasswordInput from './password-input';
 import OtpInput from './otp-input';
@@ -76,7 +76,6 @@ export function SignupForm() {
     setIsError(false);
 
     start(async () => {
-      await requestNotificationPermissionQuietly();
       const otpRequest = new FormData();
       otpRequest.set('email', nextEmail);
       try {
@@ -123,6 +122,7 @@ export function SignupForm() {
           setIsError(true);
           setNotice(r.error);
         } else {
+          await requestNotificationPermissionQuietly();
           router.replace(r.redirectTo || '/participant/dashboard');
           router.refresh();
         }
@@ -162,24 +162,26 @@ export function SignupForm() {
   if (step === 'verify') {
     return (
       <div className="stack">
-        <button
-          type="button"
-          className="otp-back-link"
-          disabled={busy}
-          onClick={() => {
-            setStep('details');
-            setOtp('');
-            setNotice('');
-            setIsError(false);
-          }}
-        >
-          <ArrowLeft size={16} aria-hidden="true" /> Edit details
-        </button>
-
         <div className="stack" style={{gap: 8}}>
           <h1>Verify your email</h1>
-          <p>
-            Enter the 6-digit verification code sent to <strong>{email}</strong>.
+          <p className="otp-sent-copy">
+            Enter the 6-digit verification code sent to{' '}
+            <span className="otp-email-inline">
+              <strong>{email}</strong>
+              <button
+                type="button"
+                className="otp-edit-inline"
+                disabled={busy}
+                onClick={() => {
+                  setStep('details');
+                  setOtp('');
+                  setNotice('');
+                  setIsError(false);
+                }}
+              >
+                Edit details
+              </button>
+            </span>
           </p>
         </div>
 
@@ -273,6 +275,11 @@ export function SignupForm() {
           {busy ? 'Sending code…' : 'Create account'}
         </button>
       </form>
+
+      <div className="row">
+        <Link href="/forgot-password">Forgot password?</Link>
+        <Link href="/login">Sign in</Link>
+      </div>
     </div>
   );
 }
