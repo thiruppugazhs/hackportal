@@ -1,8 +1,9 @@
 import {notFound,redirect} from 'next/navigation';
 import Link from 'next/link';
 import {Check,X} from 'lucide-react';
-import {authorize} from '@/lib/supabase';
+import {adminClient,authorize} from '@/lib/supabase';
 import {saveAdmin} from '@/app/actions';
+import {isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
 import {Field,Select,AdminForm,Table,Metrics,EmptyState,FormSection} from '@/components/ui';
 import {navigation} from '@/lib/navigation';
 import Registration from '@/components/registration';
@@ -161,7 +162,7 @@ const teamList=(role==='admin'||role==='judge'||role==='attendance')&&section===
 const announcementsView=['announcements','dashboard'].includes(section)?<div className="stack">{announcements.map(a=><section className="card stack" key={a.id}><div className="row"><h2>{a.title}</h2>{statusText(a.priority)}</div><p style={{whiteSpace:'pre-wrap'}}>{a.message}</p><span className="muted">{shown(a.created_at,s.timezone)}</span>{role==='admin'&&<><details><summary>Edit announcement</summary>{announcementForm(a)}</details><div className="record-row-actions"><DeleteRecord kind="announcement" id={a.id} name={a.title}/></div></>}</section>)}{!announcements.length&&empty('No announcements yet.')}</div>:null;
 function announcementForm(a:Row={}){return <AdminForm action="announcement" id={a.id} button={a.published?'Save changes':'Publish announcement'}>{a.id&&!a.published&&<input type="hidden" name="publish_draft" value="true"/>}<Field name="title" wide value={a.title}/><Field name="message" type="textarea" value={a.message}/><Select name="priority" label="Priority" value={a.priority} options={['normal','important','urgent'].map(x=>[x,x])}/><Select name="audience" label="Audience" value={a.audience} options={['all','participant','judge'].map(x=>[x,x])}/></AdminForm>}
 function problemForm(p:Row={}){return <AdminForm action="problem" id={p.id} button={p.id?'Save changes':'Create problem statement'}><Field name="title" value={p.title}/><Field name="category" value={p.category}/><Field name="description" type="textarea" value={p.description}/><Field name="outcomes" label="Expected outcomes" type="textarea" value={p.outcomes} required={false}/><Field name="reference_url" label="Reference URL" type="url" value={p.reference_url} required={false}/><Field name="capacity" label="Team capacity" type="number" value={p.capacity||10}/></AdminForm>}
-function roundForm(r:Row={}){return <AdminForm action="round" id={r.id} button={r.id?'Save changes':'Create round'}><Field name="name" value={r.name}/><Field name="position" type="number" value={r.position||rounds.length+1}/><Field name="instructions" type="textarea" value={r.instructions}/><Field name="starts_at" type="datetime-local" value={dt(r.starts_at)}/><Field name="deadline" type="datetime-local" value={dt(r.deadline)}/><Field name="max_marks" type="number" value={r.max_marks||100}/><Field name="formats" label="Allowed extensions (comma separated)" value={r.formats?.join(',')||'pdf,ppt,pptx,doc,docx,jpg,jpeg,png,webp,mp4,mov,webm,zip'}/><Field name="max_mb" type="number" value={r.max_mb||25}/><Field name="max_files" type="number" value={r.max_files||3}/></AdminForm>}
+function roundForm(r:Row={}){return <AdminForm action="round" id={r.id} button={r.id?'Save changes':'Create round'}><Field name="name" value={r.name}/><Field name="position" type="number" min={1} value={r.position||rounds.length+1}/><Field name="instructions" type="textarea" value={r.instructions}/><Field name="starts_at" type="datetime-local" value={dt(r.starts_at)}/><Field name="deadline" type="datetime-local" value={dt(r.deadline)}/><Field name="max_marks" type="number" min={1} value={r.max_marks||100}/><Field name="judge_limit" label="Judge limit per team" type="number" min={1} value={r.judge_limit??''} required={false} placeholder="All assigned judges"/><Field name="formats" label="Allowed extensions (comma separated)" value={r.formats?.join(',')||'pdf,ppt,pptx,doc,docx,jpg,jpeg,png,webp,mp4,mov,webm,zip'}/><Field name="max_mb" type="number" min={1} value={r.max_mb||25}/><Field name="max_files" type="number" min={1} value={r.max_files||3}/></AdminForm>}
 const roundControls=[
   ['published','Published'],['submissions_open','Submissions open'],
   ['evaluation_open','Evaluation open'],['completed','Completed'],
@@ -343,7 +344,7 @@ case 'rounds': {
     name:'status',label:'Round status',value:states.includes(q.status)?q.status:'',
     options:[['','All statuses'],...states.map(state=>[state,state[0].toUpperCase()+state.slice(1)])] as [string,string][],
   };
-  body=<RecordsTable label="Rounds" columns={['Round','Order','Deadline','Max marks','Status','Actions']}
+  body=<RecordsTable label="Rounds" columns={['Round','Order','Deadline','Max marks','Judge limit','Status','Actions']}
     href={moduleHref} search={{value:searchValue,placeholder:'Search by round name…'}} filter={filter}
     emptyMessage="No rounds yet."
     actions={<RecordDialog key={q.add?q.error:q.added||'add-round'} title="Add round" action="Add round" primary initialOpen={q.add==='1'}>
@@ -355,9 +356,11 @@ case 'rounds': {
     </RecordDialog>}
     records={rounds.slice().sort((a,b)=>a.position-b.position).map(round=>{
       const status=round.completed?'completed':round.evaluation_open?'evaluating':round.submissions_open?'active':round.published?'published':'draft';
+      const roundAssignments=assignments.filter(assignment=>assignment.round_id===round.id);
+      const judgeLimitText=round.judge_limit?`${round.judge_limit} / team`:'All assigned';
       return {
         id:round.id,filterValue:status,searchText:round.name,
-        cells:[round.name,round.position,shown(round.deadline,s.timezone),round.max_marks,statusText(status),
+        cells:[round.name,round.position,shown(round.deadline,s.timezone),round.max_marks,judgeLimitText,statusText(status),
           <div className="record-row-actions" key={round.id}>
             <RecordDialog title={round.name}>
               <section className="record-detail stack">
@@ -368,12 +371,23 @@ case 'rounds': {
                 </section>
                 <details><summary>Edit round details</summary>{roundForm(round)}</details>
                 <details>
-                  <summary>Assign judges</summary>
+                  <summary>Assign judges ({roundAssignments.length} assigned · {round.judge_limit?`Limit ${round.judge_limit}/team`:'No limit'})</summary>
+                  <AdminForm action="round_judge_limit" id={round.id} button="Save judge limit">
+                    <Field
+                      name="judge_limit"
+                      label="Judges required per team (leave blank for all assigned)"
+                      type="number"
+                      min={1}
+                      value={round.judge_limit??''}
+                      required={false}
+                      placeholder="All assigned judges"
+                    />
+                  </AdminForm>
                   <AdminForm action="assignment" button="Assign judge" disabled={!judges.length}>
                     <input type="hidden" name="round_id" value={round.id}/>
                     <Select label="Judge" name="judge_id" options={opts(judges)}/>
                   </AdminForm>
-                  {assignments.filter(assignment=>assignment.round_id===round.id).map(assignment=><form action={saveAdmin} className="row" key={assignment.judge_id}>
+                  {roundAssignments.map(assignment=><form action={saveAdmin} className="row" key={assignment.judge_id}>
                     <input type="hidden" name="action" value="remove_assignment"/>
                     <input type="hidden" name="round_id" value={round.id}/>
                     <input type="hidden" name="judge_id" value={assignment.judge_id}/>
@@ -656,8 +670,37 @@ case 'attendance': {
   break;
 }
 }
-else switch(section){case 'dashboard':body=<><Metrics items={[["Assigned rounds",rounds.length],['Assigned teams',teams.length],['Completed evaluations',evaluations.filter(e=>e.submitted).length],['Pending evaluations',Math.max(0,eligible.length-evaluations.filter(e=>e.submitted).length)]]}/><Link className="btn" href="/judge/evaluations">Open evaluations</Link></>;break;
-case 'rounds':body=<div className="grid">{rounds.map(r=><section className="card stack" key={r.id}><h2>{r.name}</h2><p>{r.instructions}</p><p>{r.max_marks} marks · {shown(r.deadline,s.timezone)}</p>{statusText(r.evaluation_open?'evaluating':'closed')}<Link className="btn secondary" href={'/judge/evaluations?round='+r.id}>View evaluation</Link></section>)}{!rounds.length&&empty('No rounds assigned.')}</div>;break;
+else {
+const submittedCountByRoundTeam=new Map<string,number>();
+if(['dashboard','submissions','evaluations'].includes(section)&&rounds.length){
+  const rpcCounts=await client.rpc('round_evaluation_counts');
+  if(!rpcCounts.error&&Array.isArray(rpcCounts.data)){
+    for(const item of rpcCounts.data as {round_id:string;team_id:string;submitted_count:number|string}[]){
+      submittedCountByRoundTeam.set(`${item.round_id}:${item.team_id}`,Number(item.submitted_count||0));
+    }
+  }else{
+    const service=adminClient();
+    const roundIds=rounds.map(r=>r.id);
+    const {data:allSubmitted}=await service.from('evaluations').select('round_id,team_id').eq('submitted',true).in('round_id',roundIds);
+    for(const row of (allSubmitted||[]) as {round_id:string;team_id:string}[]){
+      const key=`${row.round_id}:${row.team_id}`;
+      submittedCountByRoundTeam.set(key,(submittedCountByRoundTeam.get(key)??0)+1);
+    }
+  }
+}
+switch(section){case 'dashboard':{
+  const pendingCount=eligible.filter(entry=>{
+    const round=rounds.find(r=>r.id===entry.round_id);
+    if(!round) return false;
+    const mine=evaluations.find(e=>e.round_id===entry.round_id&&e.team_id===entry.team_id);
+    if(mine?.submitted) return false;
+    const totalSubmitted=submittedCountByRoundTeam.get(`${entry.round_id}:${entry.team_id}`)??0;
+    return !isJudgeLimitReached({judgeLimit:round.judge_limit,otherSubmittedCount:totalSubmitted,judgeAlreadySubmitted:false});
+  }).length;
+  body=<><Metrics items={[["Assigned rounds",rounds.length],['Assigned teams',teams.length],['Completed evaluations',evaluations.filter(e=>e.submitted).length],['Pending evaluations',pendingCount]]}/><Link className="btn" href="/judge/evaluations">Open evaluations</Link></>;
+  break;
+}
+case 'rounds':body=<div className="grid">{rounds.map(r=><section className="card stack" key={r.id}><h2>{r.name}</h2><p>{r.instructions}</p><p>{r.max_marks} marks{r.judge_limit?` · Max ${r.judge_limit} ${Number(r.judge_limit)===1?'judge':'judges'} per team`:''} · {shown(r.deadline,s.timezone)}</p>{statusText(r.evaluation_open?'evaluating':'closed')}<Link className="btn secondary" href={'/judge/evaluations?round='+r.id}>View evaluation</Link></section>)}{!rounds.length&&empty('No rounds assigned.')}</div>;break;
 case 'teams':body=teamList;break;
 case 'submissions':case 'evaluations': {
   const assessing=section==='evaluations';
@@ -667,20 +710,40 @@ case 'submissions':case 'evaluations': {
     const sub=submissions.find(item=>item.round_id===round.id&&item.team_id===entry.team_id);
     const evaluation=evaluations.find(item=>item.round_id===round.id&&item.team_id===entry.team_id);
     const name=teamName(entry.team_id);
-    const canEvaluate=sub&&round.evaluation_open&&!round.completed;
-    const status=assessing?(evaluation?.submitted?'Evaluated':sub?'Pending':'Awaiting submission'):(sub?.status||'Awaiting submission');
+    const judgeSubmitted=Boolean(evaluation?.submitted);
+    const totalSubmitted=submittedCountByRoundTeam.get(`${round.id}:${entry.team_id}`)??(judgeSubmitted?1:0);
+    const otherSubmittedCount=Math.max(0,totalSubmitted-(judgeSubmitted?1:0));
+    const judgeLimit=round.judge_limit?Number(round.judge_limit):null;
+    const limitReached=isJudgeLimitReached({judgeLimit,otherSubmittedCount,judgeAlreadySubmitted:judgeSubmitted});
+    const canEvaluate=Boolean(sub&&round.evaluation_open&&!round.completed&&!limitReached);
+    const status=assessing
+      ?(judgeSubmitted?'Evaluated':limitReached?'Already evaluated':sub?'Pending':'Awaiting submission')
+      :(sub?.status||'Awaiting submission');
     const id=round.id+'-'+entry.team_id;
     return [{id,filterValue:round.id,searchText:[name,round.name,sub?.title,status].join(' '),
       cells:[name,round.name,sub?.title||'—',statusText(status),
-        ...(assessing?[evaluation?.submitted?evaluation.marks+' / '+round.max_marks:'—']:[]),
+        ...(assessing?[judgeSubmitted?evaluation.marks+' / '+round.max_marks:limitReached?'Limit reached':'—']:[]),
         <RecordDialog key={id} title={name+' · '+round.name} action={assessing&&canEvaluate?'Open evaluation':'View details'}>
           <section className="record-detail stack">
-            <header><h2>{name}</h2><p>{round.name}</p></header>
+            <header><h2>{name}</h2><p>{round.name}{judgeLimit?` · Judge limit: ${judgeLimit} per team`:''}</p></header>
             {sub?submissionView(sub):<p>No final submission yet.</p>}
-            {canEvaluate?<JudgeEvaluation roundId={round.id} teamId={entry.team_id} maxMarks={Number(round.max_marks)}
-              marks={evaluation?.marks} remarks={evaluation?.remarks} submitted={!!evaluation?.submitted}/>
-              :sub&&<p className="muted">Evaluation is closed for this round.</p>}
-            {evaluation?.submitted&&<p className="muted">Saved marks: {evaluation.marks} / {round.max_marks}</p>}
+            {limitReached?(
+              <div className="card attendance-gate-notice stack" role="status">
+                <h3>Evaluation limit reached</h3>
+                <p>This team has already been evaluated by the maximum number of judges ({totalSubmitted} / {judgeLimit}) for this round. Other judges cannot enter marks for this team.</p>
+              </div>
+            ):canEvaluate?(
+              <JudgeEvaluation
+                roundId={round.id}
+                teamId={entry.team_id}
+                maxMarks={Number(round.max_marks)}
+                marks={evaluation?.marks}
+                remarks={evaluation?.remarks}
+                submitted={judgeSubmitted}
+                progressNote={judgeLimit?`Evaluations submitted for this team: ${totalSubmitted} / ${judgeLimit}`:undefined}
+              />
+            ):sub&&<p className="muted">Evaluation is closed for this round.</p>}
+            {judgeSubmitted&&<p className="muted">Saved marks: {evaluation.marks} / {round.max_marks}</p>}
           </section>
         </RecordDialog>]}];
   });
@@ -694,5 +757,6 @@ case 'submissions':case 'evaluations': {
 }
 case 'announcements':body=announcementsView;break;
 case 'history':body=<Table headers={['Team','Round','Marks','Status','Remarks']} rows={evaluations.map(e=>[teamName(e.team_id),roundName(e.round_id),e.marks,statusText(e.submitted?'submitted':'draft'),e.remarks])}/>;break;
+}
 }
 return <>{q.error&&q.add!=='1'&&!(role==='admin'&&section==='judges')&&<p className="error" role="alert">{q.error}</p>}{body}</>}

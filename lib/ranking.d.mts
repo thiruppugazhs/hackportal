@@ -1,6 +1,6 @@
 export function rank<T extends {score:number;name:string}>(rows:T[]):(T&{rank:number})[];
 type Team={id:string;number:number;name:string;status:string;avatar?:string|null};
-type Round={id:string;name:string;position?:number;published?:boolean|null;max_marks?:number|string};
+type Round={id:string;name:string;position?:number;published?:boolean|null;max_marks?:number|string;judge_limit?:number|string|null};
 type Eligible={round_id:string;team_id:string};
 type Assignment={round_id:string;judge_id:string};
 type Evaluation=Eligible&{judge_id:string;marks:number|string;submitted:boolean};

@@ -8,7 +8,7 @@ import {otpDigest,sendOtp} from '@/lib/email-otp';
 import {deliverRegistrationConfirmation} from '@/lib/registration-confirmation';
 import {recordActivity} from '@/lib/activity';
 import {validateRegistration,registrationError} from '@/lib/registration-validation.mjs';
-import {validateMarks,evaluationError} from '@/lib/evaluation-validation.mjs';
+import {validateMarks,evaluationError,parseJudgeLimit,isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
 import {parseTicketInput} from '@/lib/ticket-token.mjs';
 import {isValidTeamAvatar} from '@/lib/team-avatars.mjs';
 const str=(f:FormData,k:string)=>String(f.get(k)||'').trim();
@@ -102,8 +102,50 @@ export async function updateTeamAvatar(avatarId:string):Promise<{ok:true}|{ok:fa
 }
 export async function requestSelectionOtp(f:FormData){const {client,user,profile}=await authorize('participant');const p=z.string().uuid().safeParse(str(f,'id'));if(!p.success)return {error:'Invalid problem statement'};const [s,t,problem,selected]=await Promise.all([client.from('event_settings').select('selection_open,allow_change').single(),client.from('teams').select('id').eq('owner',user.id).eq('status','approved').maybeSingle(),client.from('problem_statements').select('id,capacity').eq('id',p.data).eq('published',true).maybeSingle(),client.from('problem_selections').select('problem_id').maybeSingle()]);if(!s.data?.selection_open||!t.data||!problem.data)return {error:'Problem selection is unavailable'};const attendance=await client.from('team_attendance').select('team_id').eq('team_id',t.data.id).maybeSingle();if(attendance.error||!attendance.data)return {error:'Attendance check-in at the reception desk is required before selecting a problem statement.'};if(selected.data&&(selected.data.problem_id===p.data||!s.data.allow_change))return {error:'A problem has already been selected'};const counts=await client.rpc('problem_counts');if(counts.error||Number(counts.data?.find((x:{problem_id:string;selected:number})=>x.problem_id===p.data)?.selected||0)>=problem.data.capacity)return {error:'Problem is full or unavailable'};const sent=await sendOtp(profile.email.toLowerCase(),'selection',user.id+':'+p.data);if(sent.ok)await recordActivity(user.id,'problem_selection_code_requested',{id:p.data});return sent;}
 export async function choose(f:FormData){const {user,profile}=await authorize('participant');const p=z.string().uuid().safeParse(str(f,'id'));const code=str(f,'otp');if(!p.success||!/^\d{6}$/.test(code))return {error:'Enter a valid six-digit code'};const email=profile.email.toLowerCase();const {data,error}=await adminClient().rpc('select_problem_verified',{u:user.id,p:p.data,d:otpDigest(email,'selection',user.id+':'+p.data,code)});if(error||data!=='ok')return {error:error?'Could not verify selection. Contact the organizer.':String(data)};await recordActivity(user.id,'problem_selected',{id:p.data});revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');return {ok:true};}
-export async function evaluate(f:FormData){const {client,user}=await authorize('judge');const ids=z.object({round:z.string().uuid(),team:z.string().uuid(),mode:z.enum(['draft','submit'])}).safeParse({round:str(f,'round_id'),team:str(f,'team_id'),mode:str(f,'mode')});if(!ids.success)return {ok:false as const,error:'Select a valid assigned round and team.'};const {round,team,mode}=ids.data;const [roundResult,existing]=await Promise.all([client.from('rounds').select('max_marks,evaluation_open,completed').eq('id',round).maybeSingle(),client.from('evaluations').select('submitted').eq('round_id',round).eq('team_id',team).eq('judge_id',user.id).maybeSingle()]);if(roundResult.error||!roundResult.data?.evaluation_open||roundResult.data.completed)return {ok:false as const,error:'Evaluation is closed or unavailable for this round.'};if(existing.error)return {ok:false as const,error:'Unable to load the existing evaluation.'};if(existing.data?.submitted&&mode==='draft')return {ok:false as const,error:'This evaluation is already submitted. Use Update evaluation to change marks.'};const marks=validateMarks(str(f,'marks'),Number(roundResult.data.max_marks));if(!marks.ok)return marks;const result=await client.rpc('save_evaluation',{r:round,t:team,m:marks.marks,feedback:str(f,'remarks'),final:mode==='submit'});if(result.error)return {ok:false as const,error:evaluationError(result.error)};for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/dashboard'])revalidatePath(path);return {ok:true as const,message:mode==='submit'?'Evaluation submitted. Marks have been saved to the admin leaderboard.':'Draft saved. Submit the evaluation to include marks in the leaderboard.'};}
-export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
+export async function evaluate(f:FormData){
+  const {client,user}=await authorize('judge');
+  const ids=z.object({round:z.string().uuid(),team:z.string().uuid(),mode:z.enum(['draft','submit'])}).safeParse({round:str(f,'round_id'),team:str(f,'team_id'),mode:str(f,'mode')});
+  if(!ids.success)return {ok:false as const,error:'Select a valid assigned round and team.'};
+  const {round,team,mode}=ids.data;
+  const [roundResult,existing]=await Promise.all([
+    client.from('rounds').select('max_marks,evaluation_open,completed,judge_limit').eq('id',round).maybeSingle(),
+    client.from('evaluations').select('submitted').eq('round_id',round).eq('team_id',team).eq('judge_id',user.id).maybeSingle(),
+  ]);
+  let roundRow:{max_marks:number|string;evaluation_open:boolean;completed:boolean;judge_limit?:number|null}|null=roundResult.data;
+  if(roundResult.error&&['42703','PGRST204'].includes(roundResult.error.code||'')){
+    const fallback=await client.from('rounds').select('max_marks,evaluation_open,completed').eq('id',round).maybeSingle();
+    if(fallback.error)return {ok:false as const,error:'Evaluation is closed or unavailable for this round.'};
+    roundRow=fallback.data;
+  }else if(roundResult.error){
+    return {ok:false as const,error:'Evaluation is closed or unavailable for this round.'};
+  }
+  if(!roundRow?.evaluation_open||roundRow.completed)return {ok:false as const,error:'Evaluation is closed or unavailable for this round.'};
+  if(existing.error)return {ok:false as const,error:'Unable to load the existing evaluation.'};
+  if(existing.data?.submitted&&mode==='draft')return {ok:false as const,error:'This evaluation is already submitted. Use Update evaluation to change marks.'};
+  const marks=validateMarks(str(f,'marks'),Number(roundRow.max_marks));
+  if(!marks.ok)return marks;
+  if(roundRow.judge_limit&&!existing.data?.submitted){
+    const service=adminClient();
+    const others=await service.from('evaluations')
+      .select('id',{count:'exact',head:true})
+      .eq('round_id',round)
+      .eq('team_id',team)
+      .eq('submitted',true)
+      .neq('judge_id',user.id);
+    if(!others.error&&isJudgeLimitReached({
+      judgeLimit:roundRow.judge_limit,
+      otherSubmittedCount:others.count??0,
+      judgeAlreadySubmitted:Boolean(existing.data?.submitted),
+    })){
+      return {ok:false as const,error:'This team has already been evaluated by the maximum number of judges for this round.'};
+    }
+  }
+  const result=await client.rpc('save_evaluation',{r:round,t:team,m:marks.marks,feedback:str(f,'remarks'),final:mode==='submit'});
+  if(result.error)return {ok:false as const,error:evaluationError(result.error)};
+  for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/dashboard'])revalidatePath(path);
+  return {ok:true as const,message:mode==='submit'?'Evaluation submitted. Marks have been saved to the admin leaderboard.':'Draft saved. Submit the evaluation to include marks in the leaderboard.'};
+}
+export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',round_judge_limit:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string;code?:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
 case 'problem':{const value={title:str(f,'title'),category:str(f,'category'),description:str(f,'description'),outcomes:str(f,'outcomes'),reference_url:str(f,'reference_url'),capacity:z.number().int().positive().parse(num(f,'capacity'))};if(id){result=await client.from('problem_statements').update(value).eq('id',id);}
 else{
   const created=await client.from('problem_statements').insert(value).select('id').single();
@@ -118,12 +160,41 @@ case 'problem_unpublish_all':
   break;
 case 'problem_publication':result=await client.from('problem_statements').update({published:str(f,'published')==='true'}).eq('id',z.string().uuid().parse(id));break;
 case 'problem_selection_gate':result=await client.from('event_settings').update({selection_open:str(f,'enabled')==='true'}).eq('id',true);break;
-case 'round':{const value={name:str(f,'name'),position:num(f,'position'),instructions:str(f,'instructions'),starts_at:date(f,'starts_at'),deadline:date(f,'deadline'),max_marks:num(f,'max_marks'),formats:str(f,'formats').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean),max_mb:num(f,'max_mb'),max_files:num(f,'max_files')};if(id){result=await client.from('rounds').update(value).eq('id',id);}
-else{
-  const created=await client.from('rounds').insert(value).select('id').single();
-  result=created;
-  createdRecordId=created.data?.id;
-}break;}
+case 'round':{
+  const parsedLimit=parseJudgeLimit(f.get('judge_limit'));
+  if(!parsedLimit.ok) throw new Error(parsedLimit.error);
+  const baseValue={name:str(f,'name'),position:num(f,'position'),instructions:str(f,'instructions'),starts_at:date(f,'starts_at'),deadline:date(f,'deadline'),max_marks:num(f,'max_marks'),formats:str(f,'formats').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean),max_mb:num(f,'max_mb'),max_files:num(f,'max_files')};
+  const value={...baseValue,judge_limit:parsedLimit.judgeLimit};
+  if(id){
+    result=await client.from('rounds').update(value).eq('id',id);
+    if(result.error&&['42703','PGRST204'].includes(result.error.code||'')){
+      if(parsedLimit.judgeLimit!==null) throw new Error('Run migration 013_round_judge_limit.sql in Supabase before setting a judge limit.');
+      result=await client.from('rounds').update(baseValue).eq('id',id);
+    }
+  }else{
+    const created=await client.from('rounds').insert(value).select('id').single();
+    if(created.error&&['42703','PGRST204'].includes(created.error.code||'')){
+      if(parsedLimit.judgeLimit!==null) throw new Error('Run migration 013_round_judge_limit.sql in Supabase before setting a judge limit.');
+      const fallback=await client.from('rounds').insert(baseValue).select('id').single();
+      result=fallback;
+      createdRecordId=fallback.data?.id;
+    }else{
+      result=created;
+      createdRecordId=created.data?.id;
+    }
+  }
+  break;
+}
+case 'round_judge_limit':{
+  const parsedLimit=parseJudgeLimit(f.get('judge_limit'));
+  if(!parsedLimit.ok) throw new Error(parsedLimit.error);
+  const roundId=z.string().uuid('Select a valid round.').parse(id);
+  result=await client.from('rounds').update({judge_limit:parsedLimit.judgeLimit}).eq('id',roundId);
+  if(result.error&&['42703','PGRST204'].includes(result.error.code||'')){
+    throw new Error('Run migration 013_round_judge_limit.sql in Supabase before setting a judge limit.');
+  }
+  break;
+}
 case 'registration': {
   const decision=section==='registrations'
     ?z.enum(['approved','rejected']).safeParse(str(f,'status'))
@@ -174,7 +245,7 @@ case 'announcement': {
 }
 case 'settings':{const value:Record<string,string|number|boolean|null>={};for(const key of ['name','tagline','description','venue','email','timezone','rules','prizes','sponsors','timeline','faq'])value[key]=str(f,key);for(const key of ['registration_start','registration_end','event_date'])value[key]=date(f,key);value.min_team=num(f,'min_team');value.max_team=num(f,'max_team');result=await client.from('event_settings').update(value).eq('id',true);break;}
 case 'delete':{const table=z.enum(['problem_statements','rounds','announcements']).parse(str(f,'table'));result=await client.from(table).delete().eq('id',id);break;}
-default:throw new Error('Unknown action');}fail(result.error);await recordActivity(user.id,action,{id:createdRecordId||id||str(f,'round_id')||str(f,'team_id'),target:str(f,'title')||str(f,'name')||str(f,'scope')||undefined,status:action==='registration'?str(f,'status'):undefined});}catch(e){const message=e instanceof z.ZodError?(e.issues[0]?.message||'Please check the entered details.'):e instanceof Error?e.message:'Unable to save changes. Please try again.';redirect('/admin/'+section+'?error='+encodeURIComponent(message.slice(0,240))+(addingRecord?'&add=1':''));}revalidatePath('/admin/'+section);if(section==='leaderboard')revalidatePath('/participant/leaderboard');if(section==='problem-statements'){revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');}if(action==='registration'){revalidatePath('/admin/teams');revalidatePath('/admin/registrations');revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');}if(action==='settings'){revalidateTag('public-event-settings');revalidatePath('/');}revalidatePath('/admin/dashboard');
+default:throw new Error('Unknown action');}fail(result.error);await recordActivity(user.id,action,{id:createdRecordId||id||str(f,'round_id')||str(f,'team_id'),target:str(f,'title')||str(f,'name')||str(f,'scope')||undefined,status:action==='registration'?str(f,'status'):undefined});if(action==='round'||action==='round_judge_limit'||action==='assignment'||action==='remove_assignment'){await syncPublishedLeaderboards(client);}}catch(e){const message=e instanceof z.ZodError?(e.issues[0]?.message||'Please check the entered details.'):e instanceof Error?e.message:'Unable to save changes. Please try again.';redirect('/admin/'+section+'?error='+encodeURIComponent(message.slice(0,240))+(addingRecord?'&add=1':''));}revalidatePath('/admin/'+section);if(section==='rounds'){for(const p of ['/admin/evaluations','/admin/leaderboard','/participant/leaderboard','/judge/rounds','/judge/evaluations','/judge/submissions','/judge/dashboard'])revalidatePath(p);}if(section==='leaderboard')revalidatePath('/participant/leaderboard');if(section==='problem-statements'){revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');}if(action==='registration'){revalidatePath('/admin/teams');revalidatePath('/admin/registrations');revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');}if(action==='settings'){revalidateTag('public-event-settings');revalidatePath('/');}revalidatePath('/admin/dashboard');
 if(sendRegistrationConfirmation){
   try{await deliverRegistrationConfirmation(id);}
   catch{
