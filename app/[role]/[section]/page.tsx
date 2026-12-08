@@ -8,15 +8,15 @@ import {navigation} from '@/lib/navigation';
 import Registration from '@/components/registration';
 import Submission from '@/components/submission';
 import {SelectionForm} from '@/components/otp-forms';
-import {calculate} from '@/lib/ranking.mjs';
+import {leaderboardRoster,orderRounds,roundScores,leaderboardTable,publishedLeaderboardRounds,type LeaderboardEntry} from '@/lib/ranking.mjs';
 import {loadWorkspaceData} from '@/lib/workspace-data';
 import PendingButton from '@/components/pending-button';
 import JudgeEvaluation from '@/components/judge-evaluation';
 import RecordDialog from '@/components/record-dialog';
 import RecordsTable from '@/components/records-table';
-import FilterMenu from '@/components/filter-menu';
 import InstantToggle from '@/components/instant-toggle';
 import DeleteRecord from '@/components/delete-record';
+import AdminLeaderboard from '@/components/admin-leaderboard';
 import {ActivityLogs,SystemHealth} from '@/components/admin-operations';
 // Supabase dynamic table queries return heterogeneous rows until generated DB types are available.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -309,18 +309,70 @@ case 'submissions':body=<RecordsTable label="Submissions"
         </section>
       </RecordDialog>],
   }))}/>;break;
-case 'evaluations':body=<>{evaluationTabs}<RecordsTable label="Evaluations"
-  columns={['Team','Round','Judge','Marks','Status','Remarks']} href={moduleHref}
-  search={{value:searchValue,placeholder:'Search by team, round or judge…'}}
-  scope={evaluationScope==='overall'?undefined:{name:'round',value:evaluationScope}}
-  emptyMessage="No evaluations for this view."
-  records={evaluations.filter(e=>evaluationScope==='overall'||e.round_id===evaluationScope).map(e=>{
-    const judge=judges.find(j=>j.id===e.judge_id)?.name||'—';
-    const status=e.submitted?'submitted':'draft';
-    return {id:e.id,searchText:[teamName(e.team_id),roundName(e.round_id),judge,status,e.remarks].join(' '),
-      cells:[teamName(e.team_id),roundName(e.round_id),judge,e.marks,statusText(status),e.remarks||'—']};
-  })}/></>;break;
-case 'leaderboard':{const scope=rounds.some(r=>r.id===q.scope)?q.scope:'overall';const rows=calculate(teams,rounds,eligible,assignments,evaluations,overrides,scope);body=<><div className="scope-toolbar"><span>{scope==='overall'?'Overall rankings':roundName(scope)}</span><FilterMenu href={moduleHref} filter={{name:'scope',label:'Round',value:scope,defaultValue:'overall',options:[['overall','Overall'],...opts(rounds)]}}/></div><Metrics items={[["Ranked teams",rows.length],['Publication',pubs.find(p=>p.scope===scope)?.published?'Published':'Unpublished']]}/><p className="muted">Round rankings update as judges submit evaluations. Overall rankings include finalized round scores; choose a round to view provisional marks.</p><Table headers={['Rank','Team','Score','Status']} rows={rows.map(r=>[r.rank,r.name,r.score,statusText(r.provisional?'provisional':'final')])}/><div className="card stack"><h2>Adjust score</h2>{(!rounds.length||!teams.length)&&<p className="muted">Create a round and register a team before adjusting scores.</p>}<AdminForm action="override" disabled={!rounds.length||!teams.length}><Select name="round_id" label="Round" options={opts(rounds)}/><Select name="team_id" label="Team" options={opts(teams)}/><Field name="marks" type="number"/><Field name="reason" label="Reason for adjustment" minLength={3} placeholder="At least 3 characters"/></AdminForm><Table headers={['Team','Round','Adjusted score','Reason']} rows={overrides.map(o=>[teamName(o.team_id),roundName(o.round_id),o.marks,o.reason])}/></div><div className="row">{['publish','unpublish'].map(a=><form action={saveAdmin} key={a}><input type="hidden" name="action" value={a}/><input type="hidden" name="scope" value={scope}/><button className={'btn '+(a==='unpublish'?'secondary':'')}>{a==='publish'?'Publish / republish leaderboard':'Unpublish'}</button></form>)}<Link href={'/api/export/leaderboard?scope='+scope} className="btn secondary">Export CSV</Link></div></>;break;}
+case 'evaluations': {
+  const roundOrder=new Map(rounds.map(round=>[round.id,Number(round.position)]));
+  const scores=roundScores(rounds,eligible,assignments,evaluations,[],evaluationScope)
+    .sort((a,b)=>(roundOrder.get(a.round_id)??0)-(roundOrder.get(b.round_id)??0)||
+      teamName(a.team_id).localeCompare(teamName(b.team_id)));
+  body=<>{evaluationTabs}<RecordsTable label="Evaluations"
+    columns={['Team','Round','Average score','Judges submitted']} href={moduleHref}
+    search={{value:searchValue,placeholder:'Search by team or round.'}}
+    scope={evaluationScope==='overall'?undefined:{name:'round',value:evaluationScope}}
+    emptyMessage="No teams assigned for this view."
+    records={scores.map(score=>{
+      const name=teamName(score.team_id);
+      return {
+        id:score.round_id+'-'+score.team_id,
+        searchText:[name,score.round].join(' '),
+        cells:[name,score.round,score.average??'—',score.evaluated+' / '+score.expected],
+      };
+    })}/></>;
+  break;
+}
+case 'leaderboard': {
+  const orderedRounds=orderRounds(rounds).map(round=>({
+    id:round.id,
+    name:String(round.name),
+    position:Number(round.position??0),
+    max_marks:Number(round.max_marks??100),
+  }));
+  const roster=leaderboardRoster(teams,rounds,eligible,assignments,evaluations,overrides,'overall');
+  const teamRows=roster.map(entry=>{
+    const roundMap:Record<string,{
+      roundId:string;score:number|null;average:number|null;complete:boolean;
+      overridden:boolean;overrideReason:string|null;evaluated:number;expected:number;
+    }>={};
+    for(const score of entry.scores){
+      roundMap[score.round_id]={
+        roundId:score.round_id,
+        score:score.score,
+        average:score.average,
+        complete:score.complete,
+        overridden:score.overridden,
+        overrideReason:score.overrideReason,
+        evaluated:score.evaluated,
+        expected:score.expected,
+      };
+    }
+    return {
+      id:entry.id,
+      code:code(entry),
+      name:entry.name,
+      rank:entry.rank,
+      total:entry.score,
+      rounds:roundMap,
+    };
+  });
+  const publication=pubs.find(p=>p.scope==='overall'&&p.published)??pubs.find(p=>p.published);
+  body=<AdminLeaderboard
+    rounds={orderedRounds}
+    teams={teamRows}
+    published={Boolean(publication?.published)}
+    publishedAt={publication?.published_at?shown(publication.published_at,s.timezone):null}
+    initialSearch={searchValue}
+  />;
+  break;
+}
 case 'announcements':body=<><section className="card stack"><h2>New announcement</h2>{announcementForm()}</section>{announcementsView}</>;break;
 case 'settings':body=<><section className="card stack switch-section"><h2>Registration controls</h2><div className="fields">{registrationControls.map(([field,label])=><InstantToggle key={field} group="settings" field={field} label={label} value={Boolean(s[field])}/>)}</div><h2>Problem selection controls</h2><div className="fields"><InstantToggle group="settings" field="selection_open" label="Enable selection" value={Boolean(s.selection_open)}/><InstantToggle group="settings" field="allow_change" label="Allow selection changes" value={Boolean(s.allow_change)}/></div></section><section className="card stack"><h2>Event configuration</h2><AdminForm action="settings"><FormSection title="Event information"><Field name="name" label="Event name" value={s.name} required={false}/><Field name="tagline" value={s.tagline} required={false}/><Field name="description" type="textarea" value={s.description} required={false}/><Field name="venue" value={s.venue} required={false}/><Field name="email" label="Contact email" value={s.email} required={false}/><Field name="timezone" value={s.timezone} required={false}/><Field name="event_date" value={dt(s.event_date)} type="datetime-local" required={false}/></FormSection><FormSection title="Registration settings"><Field name="registration_start" value={dt(s.registration_start)} type="datetime-local" required={false}/><Field name="registration_end" value={dt(s.registration_end)} type="datetime-local" required={false}/><Field name="min_team" label="Minimum team size" type="number" value={s.min_team}/><Field name="max_team" label="Maximum team size" type="number" value={s.max_team}/></FormSection><FormSection title="Public event content"><Field name="sponsors" value={s.sponsors} required={false} wide/>{['rules','prizes','timeline','faq'].map(k=><Field key={k} name={k} label={k==='faq'?'FAQ':undefined} type="textarea" value={s[k]} required={false}/>)}</FormSection></AdminForm></section></>;break;}
 else if(role==='participant')switch(section){case 'dashboard':body=<><section className="card stack"><h2>Welcome, {profile.name}</h2><p>{team?`${code(team)} · ${team.name} · ${team.status}`:'You have not registered for the hackathon yet.'}</p><div><Link className="btn" href={team?'/participant/problem-statements':'/participant/register'}>{team?'View problem statements':'Register for Hackathon'}</Link></div></section><Metrics items={[["Registration",team?.status||'Not registered'],['Eligible rounds',rounds.length],['Submissions',submissions.length]]}/><section className="card stack"><h2>Selected problem</h2><p>{problemName(selections[0]?.problem_id)}</p><h2>Published problem statements</h2>{statusText(s.selection_open?'Selection open':'View only')}{problems.filter(p=>p.published).map(p=><div key={p.id} className="row"><span>{p.title} · {p.category}</span><span className="muted">{Math.max(0,p.capacity-occupation(p.id))} slots</span></div>)}{!problems.some(p=>p.published)&&<p>No published problem statements yet.</p>}<Link className="btn secondary" href="/participant/problem-statements">View problem statements</Link><h2>Upcoming rounds</h2>{rounds.map(r=><p key={r.id}>{r.name} · {shown(r.deadline,s.timezone)}</p>)}</section>{announcementsView}</>;break;
@@ -352,7 +404,22 @@ case 'submissions':body=<RecordsTable label="My submissions"
           </section>
         </RecordDialog>]};
   })}/>;break;
-case 'leaderboard':body=<>{pubs.filter(p=>p.published).map(p=><section className="stack" key={p.id}><div className="row"><h2>{p.scope==='overall'?'Overall rankings':roundName(p.scope)}</h2><span className="muted">Published {shown(p.published_at,s.timezone)}</span></div><Table headers={['Rank','Team','Score']} rows={(p.entries as Row[]).map(r=>[r.rank,r.name,r.score])}/></section>)}{!pubs.length&&empty('Leaderboard has not been published yet. Please check back later.')}</>;break;
+case 'leaderboard': {
+  const publishedBoards=pubs.filter(publication=>publication.published);
+  body=<>{publishedBoards.map(publication=>{
+    const entries=publication.entries as LeaderboardEntry[];
+    const columns=publishedLeaderboardRounds(entries,rounds);
+    const table=leaderboardTable(entries,columns,publication.scope);
+    return <section className="stack" key={publication.id}>
+      <div className="row">
+        <h2>{publication.scope==='overall'?'Overall rankings':roundName(publication.scope)}</h2>
+        <span className="muted">Published {shown(publication.published_at,s.timezone)}</span>
+      </div>
+      <Table headers={table.headers} rows={table.rows.map(row=>row.map(cell=>cell??'—'))}/>
+    </section>;
+  })}{!publishedBoards.length&&empty('Leaderboard has not been published yet.')}</>;
+  break;
+}
 case 'announcements':body=announcementsView;break;
 }
 else switch(section){case 'dashboard':body=<><Metrics items={[["Assigned rounds",rounds.length],['Assigned teams',teams.length],['Completed evaluations',evaluations.filter(e=>e.submitted).length],['Pending evaluations',Math.max(0,eligible.length-evaluations.filter(e=>e.submitted).length)]]}/><Link className="btn" href="/judge/evaluations">Open evaluations</Link></>;break;
