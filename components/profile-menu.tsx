@@ -30,9 +30,9 @@ export default function ProfileMenu({role,name,label,initials}:{
     </summary>
     <nav className="profile-menu-items" aria-label="Account menu">
       <Link href={profileHref} onClick={close}><User size={16} aria-hidden="true"/>Profile</Link>
-      <Link href={role==='admin'?'/admin/settings':profileHref+'#account-settings'} onClick={close}>
+      {role==='admin'&&<Link href="/admin/settings" onClick={close}>
         <Settings size={16} aria-hidden="true"/>Settings
-      </Link>
+      </Link>}
       {role==='admin'&&<Link href="/admin/logs" onClick={close}><ScrollText size={16} aria-hidden="true"/>Audit logs</Link>}
     </nav>
   </details>;

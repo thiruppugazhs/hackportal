@@ -17,6 +17,7 @@ import RecordsTable from '@/components/records-table';
 import InstantToggle from '@/components/instant-toggle';
 import DeleteRecord from '@/components/delete-record';
 import AdminLeaderboard from '@/components/admin-leaderboard';
+import ProfileCard from '@/components/profile-card';
 import {ActivityLogs,SystemHealth} from '@/components/admin-operations';
 // Supabase dynamic table queries return heterogeneous rows until generated DB types are available.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,13 +30,53 @@ const empty=(s:string)=><div className="card"><EmptyState>{s}</EmptyState></div>
 const opts=(rows:Row[],key='name')=>rows.map(r=>[r.id,String(r[key])] as [string,string]);
 export const dynamic='force-dynamic';
 export default async function Workspace({params,searchParams}:{params:Promise<{role:string;section:string}>,searchParams:Promise<Record<string,string>>}){const {role,section}=await params;const q=await searchParams;if(!navigation[role]?.some(x=>x[0]===section))notFound();const {client,profile,user}=await authorize(role);if(profile.must_change_password)redirect('/reset-password');if(role==='admin'&&section==='logs')return <ActivityLogs client={client} query={q}/>;
-if(section==='profile')return <section className="card stack">
-  <div className="stack"><h2>{profile.name}</h2><p>{profile.email}{profile.organization?' · '+profile.organization:profile.phone?' · '+profile.phone:''}</p></div>
-  <section id="account-settings" className="stack">
-    <h3>Account settings</h3>
-    <div><Link className="btn secondary" href="/reset-password">Change password</Link></div>
-  </section>
-</section>;
+if(section==='profile'){
+  if(role==='participant'){
+    const [teamRes,membersRes,selectionsRes,problemsRes,submissionsRes]=await Promise.all([
+      client.from('teams').select('id,number,name,kind,status').eq('owner',user.id).maybeSingle(),
+      client.from('team_members').select('team_id,email,college,department'),
+      client.from('problem_selections').select('team_id,problem_id'),
+      client.from('problem_statements').select('id,title'),
+      client.from('submissions').select('id,team_id'),
+    ]);
+    const myTeam=teamRes.data;
+    const myMembers=(membersRes.data||[]).filter(m=>myTeam&&m.team_id===myTeam.id);
+    const selfMember=myMembers.find(m=>String(m.email).toLowerCase()===String(profile.email).toLowerCase())??myMembers[0];
+    const selectedProblemId=(selectionsRes.data||[]).find(sel=>myTeam&&sel.team_id===myTeam.id)?.problem_id;
+    const problemTitle=(problemsRes.data||[]).find(p=>p.id===selectedProblemId)?.title??null;
+    const submissionCount=(submissionsRes.data||[]).filter(sub=>myTeam&&sub.team_id===myTeam.id).length;
+    return <ProfileCard profile={profile} participant={{
+      teamName:myTeam?.name??null,
+      teamCode:myTeam?code(myTeam):null,
+      teamKind:myTeam?.kind??null,
+      teamStatus:myTeam?.status??null,
+      memberCount:myMembers.length,
+      college:selfMember?.college??null,
+      department:selfMember?.department??null,
+      problemTitle,
+      submissionCount,
+    }}/>;
+  }
+  if(role==='judge'){
+    const [roundsRes,eligibleRes,evaluationsRes]=await Promise.all([
+      client.from('rounds').select('id,name,position').order('position'),
+      client.from('round_teams').select('round_id,team_id'),
+      client.from('evaluations').select('round_id,team_id,submitted'),
+    ]);
+    const assignedRounds=(roundsRes.data||[]).map(r=>String(r.name));
+    const eligibleRows=eligibleRes.data||[];
+    const assignedTeamsCount=new Set(eligibleRows.map(e=>e.team_id)).size;
+    const completedEvaluations=(evaluationsRes.data||[]).filter(e=>e.submitted).length;
+    const pendingEvaluations=Math.max(0,eligibleRows.length-completedEvaluations);
+    return <ProfileCard profile={profile} judge={{
+      assignedRounds,
+      assignedTeamsCount,
+      completedEvaluations,
+      pendingEvaluations,
+    }}/>;
+  }
+  return <ProfileCard profile={profile}/>;
+}
 if(role==='admin'&&section==='system-health')return <SystemHealth client={client}/>;
 const {results,counts}=await loadWorkspaceData(client,role,section);const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
 const moduleHref='/' + role + '/' + section;
