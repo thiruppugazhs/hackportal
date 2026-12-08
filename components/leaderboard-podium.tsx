@@ -1,6 +1,7 @@
 'use client';
 
-import {Crown} from 'lucide-react';
+import {Crown, Maximize, Minimize} from 'lucide-react';
+import {useEffect, useRef, useState} from 'react';
 import PodiumCelebration from '@/components/podium-celebration';
 import {getTeamAvatar} from '@/lib/team-avatars.mjs';
 
@@ -39,13 +40,85 @@ export default function LeaderboardPodium({
   interactive = false,
   onSelectTeam,
 }: LeaderboardPodiumProps) {
+  const stageRef = useRef<HTMLElement>(null);
+  const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
+  const [fullscreen, setFullscreen] = useState<'native' | 'expanded' | null>(null);
   const hasExplicitSlots = entries.some((item) => item.slot !== undefined);
   const activeRevealed = revealedPlaces ?? [1, 2, 3];
   const showPoppers = activeRevealed.length > 0;
   const burstKey = (adminRevealedPlaces ?? activeRevealed).join('-');
 
+  useEffect(() => {
+    function syncFullscreen() {
+      const active = document.fullscreenElement === stageRef.current;
+      setFullscreen((current) => active ? 'native' : current === 'native' ? null : current);
+    }
+
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  async function toggleFullscreen() {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (fullscreen === 'expanded') {
+      setFullscreen(null);
+      return;
+    }
+    if (document.fullscreenElement === stage) {
+      await document.exitFullscreen();
+      return;
+    }
+
+    fullscreenButtonRef.current?.focus({preventScroll: true});
+    if (typeof stage.requestFullscreen === 'function') {
+      try {
+        await stage.requestFullscreen();
+        return;
+      } catch {
+        // Use the viewport when the browser declines element fullscreen.
+      }
+    }
+    if (stage.isConnected) setFullscreen('expanded');
+  }
+
+  const FullscreenIcon = fullscreen ? Minimize : Maximize;
+
   return (
-    <section className="podium-stage" aria-label="Top three leaderboard podium">
+    <section
+      ref={stageRef}
+      className={`podium-stage${fullscreen ? ' is-fullscreen' : ''}${fullscreen === 'expanded' ? ' is-expanded' : ''}`}
+      aria-label="Top three leaderboard podium"
+      role={fullscreen === 'expanded' ? 'dialog' : undefined}
+      aria-modal={fullscreen === 'expanded' || undefined}
+      onKeyDown={(event) => {
+        if (fullscreen !== 'expanded') return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setFullscreen(null);
+          fullscreenButtonRef.current?.focus({preventScroll: true});
+        }
+        if (event.key === 'Tab') {
+          const focusable = event.currentTarget.querySelectorAll('button, [tabindex="0"]');
+          const first = focusable.item(0) as HTMLElement | null;
+          const last = focusable.item(focusable.length - 1) as HTMLElement | null;
+          const edge = event.shiftKey ? first : last;
+          if (event.target === edge) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }
+      }}
+    >
+      <button
+        ref={fullscreenButtonRef}
+        type="button"
+        className="podium-fullscreen-toggle"
+        onClick={toggleFullscreen}
+      >
+        <FullscreenIcon size={16} aria-hidden="true" />
+        {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+      </button>
       <div className="podium-backdrop" aria-hidden="true">
         <span className="podium-beam podium-beam-center" />
         <span className="podium-beam podium-beam-left" />
