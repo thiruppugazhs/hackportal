@@ -13,6 +13,14 @@ export default function ProfileMenu({role,name,label,initials}:{
   const menu=useRef<HTMLDetailsElement>(null);
   const profileHref='/'+role+'/profile';
   const close=()=>{if(menu.current) menu.current.open=false;};
+  if(role!=='admin'){
+    return <Link className="profile-link" href={profileHref} aria-label={'Open profile for '+name}>
+      <span className="avatar" aria-hidden="true">{initials}</span>
+      <span className="profile-menu-name">
+        <span className="account-name">{name}</span><span className="account-role">{label}</span>
+      </span>
+    </Link>;
+  }
   return <details className="profile-menu" ref={menu}
     onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)) close();}}
     onKeyDown={event=>{
