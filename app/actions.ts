@@ -52,9 +52,11 @@ else{
   createdRecordId=created.data?.id;
 }break;}
 case 'registration': {
-  const status=section==='registrations'
-    ?z.enum(['approved','rejected']).parse(str(f,'status'))
-    :z.enum(['pending','approved','rejected','cancelled']).parse(str(f,'status'));
+  const decision=section==='registrations'
+    ?z.enum(['approved','rejected']).safeParse(str(f,'status'))
+    :z.enum(['pending','approved','rejected','cancelled']).safeParse(str(f,'status'));
+  if(!decision.success) throw new Error('Choose a valid registration status and try again.');
+  const status=decision.data;
   const teamId=z.string().uuid().parse(id);
   const changes={status,...(f.has('name')?{name:str(f,'name')}:{})};
   let query=client.from('teams').update(changes).eq('id',teamId);
@@ -95,6 +97,10 @@ if(sendRegistrationConfirmation){
   catch{
     redirect('/admin/'+section+'?error='+encodeURIComponent('Registration approved. Email delivery could not be confirmed. Open the team’s details in Teams and save the approved status again to retry.'));
   }
+}
+if(action==='registration'&&section==='registrations'){
+  const search=str(f,'search');
+  redirect('/admin/registrations'+(search?'?'+new URLSearchParams({search}):''));
 }
 if(createdRecordId)redirect('/admin/'+section+'?added='+createdRecordId);if(action==='override')redirect('/admin/leaderboard');}
 

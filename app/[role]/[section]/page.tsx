@@ -117,15 +117,22 @@ case 'registrations': {
           <time key="requested" dateTime={request.created_at}>{shown(request.created_at,s.timezone)}</time>,
           <div key={request.id} className="record-row-actions">
             <RecordDialog title={request.name+' registration'}>{teamDetail(request)}</RecordDialog>
-            <form action={saveAdmin} className="request-decisions" aria-label={'Decision for '+registrationId}>
-              <input type="hidden" name="action" value="registration"/>
-              <input type="hidden" name="source" value="requests"/>
-              <input type="hidden" name="id" value={request.id}/>
-              <PendingButton className="btn secondary request-decision request-approve" name="status" value="approved"
-                title="Approve request" aria-label={'Approve '+registrationId}><Check size={17} aria-hidden="true"/></PendingButton>
-              <PendingButton className="btn danger request-decision" name="status" value="rejected"
-                title="Reject request" aria-label={'Reject '+registrationId}><X size={17} aria-hidden="true"/></PendingButton>
-            </form>
+            <div className="request-decisions" role="group" aria-label={'Decision for '+registrationId}>
+              {[
+                {status:'approved',label:'Approve',Icon:Check,className:'secondary request-approve'},
+                {status:'rejected',label:'Reject',Icon:X,className:'danger'},
+              ].map(({status,label,Icon,className})=><form key={status} action={saveAdmin}>
+                <input type="hidden" name="action" value="registration"/>
+                <input type="hidden" name="source" value="requests"/>
+                <input type="hidden" name="id" value={request.id}/>
+                <input type="hidden" name="status" value={status}/>
+                <input type="hidden" name="search" value={searchValue}/>
+                <PendingButton type="submit" className={'btn request-decision '+className}
+                  title={label+' request'} aria-label={label+' '+registrationId}>
+                  <Icon size={17} aria-hidden="true"/>
+                </PendingButton>
+              </form>)}
+            </div>
           </div>,
         ],
       };
