@@ -17,6 +17,7 @@ import RecordsTable from '@/components/records-table';
 import InstantToggle from '@/components/instant-toggle';
 import DeleteRecord from '@/components/delete-record';
 import AdminLeaderboard from '@/components/admin-leaderboard';
+import LeaderboardPodium,{type PodiumEntry} from '@/components/leaderboard-podium';
 import ProfileCard from '@/components/profile-card';
 import AttendanceScanner from '@/components/attendance-scanner';
 import UndoAttendance from '@/components/undo-attendance';
@@ -527,15 +528,66 @@ case 'submissions':body=<>{attendanceGateNotice}<RecordsTable label="My submissi
 case 'leaderboard': {
   const publishedBoards=pubs.filter(publication=>publication.published);
   body=<>{publishedBoards.map(publication=>{
-    const entries=publication.entries as LeaderboardEntry[];
+    const entries=publication.entries as (LeaderboardEntry & {id?:string;number?:number})[];
     const columns=publishedLeaderboardRounds(entries,rounds);
-    const table=leaderboardTable(entries,columns,publication.scope);
+    const orderedColumns=orderRounds(columns);
+    const scoredIndices=entries.reduce<number[]>((acc,entry,idx)=>{
+      if(entry.rank!==null&&entry.score!==null&&acc.length<3) acc.push(idx);
+      return acc;
+    },[]);
+    const podiumSet=new Set(scoredIndices);
+    const podiumEntries:PodiumEntry[]=scoredIndices.map(idx=>{
+      const entry=entries[idx];
+      const finalized=new Map((entry.scores??[]).filter(sc=>sc.complete).map(sc=>[sc.round_id,sc.score]));
+      return {
+        id:entry.id||`${publication.id}-${idx}`,
+        name:entry.name,
+        code:entry.number!==undefined?'HACK-'+String(entry.number).padStart(4,'0'):undefined,
+        rank:entry.rank??idx+1,
+        total:entry.score??0,
+        rounds:publication.scope==='overall'
+          ?orderedColumns.map(col=>({label:col.name,score:finalized.get(col.id)??null}))
+          :[],
+      };
+    });
+    const remainingEntries=entries.filter((_,idx)=>!podiumSet.has(idx));
+    const table=leaderboardTable(remainingEntries,columns,publication.scope);
     return <section className="stack" key={publication.id}>
       <div className="row">
         <h2>{publication.scope==='overall'?'Overall rankings':roundName(publication.scope)}</h2>
         <span className="muted">Published {shown(publication.published_at,s.timezone)}</span>
       </div>
-      <Table headers={table.headers} rows={table.rows.map(row=>row.map(cell=>cell??'—'))}/>
+      {podiumEntries.length>0&&(
+        <LeaderboardPodium
+          entries={podiumEntries}
+          title={publication.scope==='overall'?'Top Three Champions':roundName(publication.scope)+' Leaders'}
+          subtitle={`Official standings published ${shown(publication.published_at,s.timezone)}`}
+        />
+      )}
+      {(remainingEntries.length>0||podiumEntries.length===0)&&(
+        <div className="records-panel">
+          {podiumEntries.length>0&&(
+            <div className="leaderboard-list-heading">
+              <h3>Standings</h3>
+              <span className="muted">Positions 4 and below</span>
+            </div>
+          )}
+          <div className="records-scroll" tabIndex={0} role="region" aria-label="Leaderboard standings">
+            <table>
+              <thead><tr>{table.headers.map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+              <tbody>
+                {table.rows.length?table.rows.map((row,i)=><tr key={i}>{row.map((cell,j)=>
+                  j===0
+                    ?<td key={j} className="leaderboard-rank">{cell!==null?<span className="leaderboard-rank-chip">{cell}</span>:'—'}</td>
+                    :j===1
+                      ?<th key={j} scope="row">{cell??'—'}</th>
+                      :<td key={j} className={j===row.length-1?'leaderboard-total-cell':'leaderboard-score-cell'}>{j===row.length-1?<strong>{cell??'—'}</strong>:(cell??'—')}</td>
+                )}</tr>):<tr><td colSpan={table.headers.length}><EmptyState>No rankings published yet.</EmptyState></td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </section>;
   })}{!publishedBoards.length&&empty('Leaderboard has not been published yet.')}</>;
   break;

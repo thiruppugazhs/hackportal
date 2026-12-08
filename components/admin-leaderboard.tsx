@@ -6,6 +6,7 @@ import {useRouter} from 'next/navigation';
 import {EyeOff,Globe,RotateCcw,Search,X} from 'lucide-react';
 import {saveTeamLeaderboardScores,toggleLeaderboardPublication} from '@/app/actions';
 import {EmptyState} from './ui';
+import LeaderboardPodium,{type PodiumEntry} from './leaderboard-podium';
 
 export type LeaderboardRoundColumn = {
   id: string;
@@ -250,136 +251,194 @@ export default function AdminLeaderboard({
     }
   }
 
+  const isSearching = Boolean(search.trim());
+  const podiumTeams = useMemo(
+    () => (isSearching ? [] : teams.filter((t) => t.rank !== null && t.total !== null).slice(0, 3)),
+    [isSearching, teams],
+  );
+  const podiumIds = useMemo(() => new Set(podiumTeams.map((t) => t.id)), [podiumTeams]);
+  const podiumEntries: PodiumEntry[] = useMemo(
+    () =>
+      podiumTeams.map((team) => ({
+        id: team.id,
+        name: team.name,
+        code: team.code,
+        rank: team.rank ?? 1,
+        total: team.total ?? 0,
+        rounds: rounds.map((round) => {
+          const cell = team.rounds[round.id];
+          return {
+            label: round.name,
+            score: cell?.complete ? cell.score : null,
+          };
+        }),
+      })),
+    [podiumTeams, rounds],
+  );
+  const tableTeams = useMemo(
+    () => (isSearching ? filteredTeams : filteredTeams.filter((t) => !podiumIds.has(t.id))),
+    [filteredTeams, isSearching, podiumIds],
+  );
+
   return (
     <>
-      <section className="records-panel" aria-label="Leaderboard">
-        <div className="records-toolbar">
-          <div className="records-search" role="search" aria-label="Leaderboard">
-            <div className="records-search-field">
-              <input
-                type="search"
-                aria-label="Search teams in leaderboard"
-                placeholder="Search by team or ID…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <button type="button" aria-label="Search" tabIndex={-1}>
-                <Search size={17} aria-hidden="true" />
-              </button>
+      <div className="stack">
+        <section className="records-panel leaderboard-header-panel" aria-label="Leaderboard controls">
+          <div className="records-toolbar">
+            <div className="records-search" role="search" aria-label="Leaderboard">
+              <div className="records-search-field">
+                <input
+                  type="search"
+                  aria-label="Search teams in leaderboard"
+                  placeholder="Search by team or ID…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                <button type="button" aria-label="Search" tabIndex={-1}>
+                  <Search size={17} aria-hidden="true" />
+                </button>
+              </div>
+              {isSearching && (
+                <button
+                  type="button"
+                  className="records-action"
+                  onClick={() => setSearch('')}
+                >
+                  Clear
+                </button>
+              )}
+              <span
+                className={'health-status ' + (isPublished ? 'health-ok' : 'leaderboard-unpublished')}
+                aria-live="polite"
+              >
+                {isPublished ? 'Published' : 'Unpublished'}
+                {isPublished && publishedAt ? ` · ${publishedAt}` : ''}
+              </span>
             </div>
-            {search.trim() && (
+
+            <div className="leaderboard-toolbar-actions">
+              <Link href="/api/export/leaderboard?scope=overall" className="btn secondary">
+                Export CSV
+              </Link>
               <button
                 type="button"
-                className="records-action"
-                onClick={() => setSearch('')}
+                className={isPublished ? 'btn secondary' : 'btn'}
+                disabled={pubBusy}
+                aria-busy={pubBusy}
+                onClick={handleTogglePublish}
               >
-                Clear
+                {isPublished ? <EyeOff size={16} aria-hidden="true" /> : <Globe size={16} aria-hidden="true" />}
+                {pubBusy
+                  ? (isPublished ? 'Unpublishing…' : 'Publishing…')
+                  : (isPublished ? 'Unpublish leaderboard' : 'Publish leaderboard')}
               </button>
-            )}
-            <span
-              className={'health-status ' + (isPublished ? 'health-ok' : 'leaderboard-unpublished')}
-              aria-live="polite"
-            >
-              {isPublished ? 'Published' : 'Unpublished'}
-              {isPublished && publishedAt ? ` · ${publishedAt}` : ''}
-            </span>
+            </div>
           </div>
 
-          <div className="leaderboard-toolbar-actions">
-            <Link href="/api/export/leaderboard?scope=overall" className="btn secondary">
-              Export CSV
-            </Link>
-            <button
-              type="button"
-              className={isPublished ? 'btn secondary' : 'btn'}
-              disabled={pubBusy}
-              aria-busy={pubBusy}
-              onClick={handleTogglePublish}
-            >
-              {isPublished ? <EyeOff size={16} aria-hidden="true" /> : <Globe size={16} aria-hidden="true" />}
-              {pubBusy
-                ? (isPublished ? 'Unpublishing…' : 'Publishing…')
-                : (isPublished ? 'Unpublish leaderboard' : 'Publish leaderboard')}
-            </button>
-          </div>
-        </div>
+          {pubError && (
+            <p className="error leaderboard-banner" role="alert">
+              {pubError}
+            </p>
+          )}
+        </section>
 
-        {pubError && (
-          <p className="error leaderboard-banner" role="alert">
-            {pubError}
-          </p>
+        {podiumEntries.length > 0 && (
+          <LeaderboardPodium
+            entries={podiumEntries}
+            title="Top Three Champions"
+            subtitle="Click any team on the podium or in the standings below to view and edit round scores."
+            interactive
+            onSelectTeam={(teamId) => {
+              const target = teams.find((t) => t.id === teamId);
+              if (target) openTeamDialog(target);
+            }}
+          />
         )}
 
-        <div className="records-scroll" tabIndex={0} role="region" aria-label="Leaderboard table">
-          <table aria-label="Leaderboard">
-            <thead>
-              <tr>
-                <th scope="col">Rank</th>
-                <th scope="col">Team</th>
-                {rounds.map((round) => (
-                  <th key={round.id} scope="col">{round.name}</th>
-                ))}
-                <th scope="col">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTeams.length ? filteredTeams.map((team) => (
-                <tr
-                  key={team.id}
-                  className="leaderboard-row"
-                  onClick={() => openTeamDialog(team)}
-                >
-                  <td className="leaderboard-rank">{team.rank ?? '—'}</td>
-                  <th scope="row">
-                    <button
-                      type="button"
-                      className="leaderboard-team-trigger"
-                      aria-haspopup="dialog"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openTeamDialog(team);
-                      }}
+        {(tableTeams.length > 0 || podiumEntries.length === 0) && (
+          <section className="records-panel" aria-label="Leaderboard standings">
+            {podiumEntries.length > 0 && !isSearching && (
+              <div className="leaderboard-list-heading">
+                <h3>Standings</h3>
+                <span className="muted">Positions 4 and below</span>
+              </div>
+            )}
+            <div className="records-scroll" tabIndex={0} role="region" aria-label="Leaderboard table">
+              <table aria-label="Leaderboard">
+                <thead>
+                  <tr>
+                    <th scope="col">Rank</th>
+                    <th scope="col">Team</th>
+                    {rounds.map((round) => (
+                      <th key={round.id} scope="col">{round.name}</th>
+                    ))}
+                    <th scope="col">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tableTeams.length ? tableTeams.map((team) => (
+                    <tr
+                      key={team.id}
+                      className="leaderboard-row"
+                      onClick={() => openTeamDialog(team)}
                     >
-                      <span className="leaderboard-team-name">{team.name}</span>
-                      <span className="leaderboard-team-code">{team.code}</span>
-                    </button>
-                  </th>
-                  {rounds.map((round) => {
-                    const cell = team.rounds[round.id];
-                    const value = cell?.complete ? cell.score : null;
-                    return (
-                      <td key={round.id} className="leaderboard-score-cell">
-                        {value !== null && value !== undefined ? (
-                          <span
-                            className="leaderboard-score-value"
-                            title={cell?.overridden ? 'Edited by organizer' : undefined}
-                          >
-                            {value}
-                            {cell?.overridden && (
-                              <span className="leaderboard-edited-dot" aria-label="Edited" />
-                            )}
-                          </span>
+                      <td className="leaderboard-rank">
+                        {team.rank !== null ? (
+                          <span className="leaderboard-rank-chip">{team.rank}</span>
                         ) : '—'}
                       </td>
-                    );
-                  })}
-                  <td className="leaderboard-total-cell">
-                    <strong>{team.total !== null && team.total !== undefined ? team.total : '—'}</strong>
-                  </td>
-                </tr>
-              )) : (
-                <tr>
-                  <td colSpan={rounds.length + 3}>
-                    <EmptyState>
-                      {search.trim() ? 'No matching teams.' : 'No approved teams yet.'}
-                    </EmptyState>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                      <th scope="row">
+                        <button
+                          type="button"
+                          className="leaderboard-team-trigger"
+                          aria-haspopup="dialog"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openTeamDialog(team);
+                          }}
+                        >
+                          <span className="leaderboard-team-name">{team.name}</span>
+                          <span className="leaderboard-team-code">{team.code}</span>
+                        </button>
+                      </th>
+                      {rounds.map((round) => {
+                        const cell = team.rounds[round.id];
+                        const value = cell?.complete ? cell.score : null;
+                        return (
+                          <td key={round.id} className="leaderboard-score-cell">
+                            {value !== null && value !== undefined ? (
+                              <span
+                                className="leaderboard-score-value"
+                                title={cell?.overridden ? 'Edited by organizer' : undefined}
+                              >
+                                {value}
+                                {cell?.overridden && (
+                                  <span className="leaderboard-edited-dot" aria-label="Edited" />
+                                )}
+                              </span>
+                            ) : '—'}
+                          </td>
+                        );
+                      })}
+                      <td className="leaderboard-total-cell">
+                        <strong>{team.total !== null && team.total !== undefined ? team.total : '—'}</strong>
+                      </td>
+                    </tr>
+                  )) : (
+                    <tr>
+                      <td colSpan={rounds.length + 3}>
+                        <EmptyState>
+                          {isSearching ? 'No matching teams.' : 'No approved teams yet.'}
+                        </EmptyState>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </div>
 
       <dialog
         ref={dialogRef}
