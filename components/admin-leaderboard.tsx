@@ -57,7 +57,6 @@ type AdminLeaderboardProps = {
   rounds: LeaderboardRoundColumn[];
   teams: LeaderboardTeamRow[];
   published: boolean;
-  publishedAt?: string | null;
   initialSearch?: string;
   initialPublishConfig?: AdminPublishConfig;
 };
@@ -82,7 +81,6 @@ export default function AdminLeaderboard({
   rounds,
   teams,
   published,
-  publishedAt,
   initialSearch = '',
   initialPublishConfig,
 }: AdminLeaderboardProps) {
@@ -549,7 +547,6 @@ export default function AdminLeaderboard({
                       scoreboardPublished ? `Common: Published (${activeViewLabel}${includeTotal ? ' + Total' : ''})` : null,
                     ].filter(Boolean).join(' · ')
                   : 'Unpublished'}
-                {anyLive && publishedAt ? ` · ${publishedAt}` : ''}
               </span>
             </div>
 

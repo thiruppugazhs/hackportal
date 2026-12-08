@@ -512,7 +512,6 @@ case 'leaderboard': {
     rounds={orderedRounds}
     teams={teamRows}
     published={Boolean(publication?.published)}
-    publishedAt={publication?.published_at?shown(publication.published_at,s.timezone):null}
     initialSearch={searchValue}
     initialPublishConfig={{
       mode:savedConfig.mode,
@@ -610,14 +609,12 @@ case 'leaderboard': {
     return [<section className="stack" key={publication.id}>
       <div className="row">
         <h2>{heading}</h2>
-        <span className="muted">Published {shown(publication.published_at,s.timezone)}</span>
       </div>
       {showPodium&&(
         <LeaderboardPodium
           entries={podiumEntries}
           revealedPlaces={publication.scope==='overall'?parsed.revealedPlaces:undefined}
           title={podiumTitle}
-          subtitle={`Published ${shown(publication.published_at,s.timezone)}`}
         />
       )}
       {showScoreboard&&(
