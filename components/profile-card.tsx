@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import TeamAvatar from './team-avatar';
 import {
   ArrowRight,
   Briefcase,
@@ -32,6 +33,7 @@ export type ProfileSummary = {
 export type ParticipantProfileExtras = {
   teamName: string | null;
   teamCode: string | null;
+  teamAvatar?: string | null;
   teamKind: string | null;
   teamStatus: string | null;
   memberCount: number;
@@ -191,7 +193,12 @@ export default function ProfileCard({
           <div className="profile-stats-strip">
             <div className="profile-stat">
               <span className="profile-stat-label">Team</span>
-              <strong>{participant.teamName || 'Not registered'}</strong>
+              <div className="team-identity-inline">
+                {participant.teamName && (
+                  <TeamAvatar avatarId={participant.teamAvatar} teamName={participant.teamName} size="sm" />
+                )}
+                <strong>{participant.teamName || 'Not registered'}</strong>
+              </div>
               <span className="profile-stat-meta">
                 {participant.teamCode
                   ? `${participant.teamCode} · ${participant.memberCount} ${participant.memberCount === 1 ? 'member' : 'members'}`

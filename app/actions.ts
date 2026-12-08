@@ -10,6 +10,7 @@ import {recordActivity} from '@/lib/activity';
 import {validateRegistration,registrationError} from '@/lib/registration-validation.mjs';
 import {validateMarks,evaluationError} from '@/lib/evaluation-validation.mjs';
 import {parseTicketInput} from '@/lib/ticket-token.mjs';
+import {isValidTeamAvatar} from '@/lib/team-avatars.mjs';
 const str=(f:FormData,k:string)=>String(f.get(k)||'').trim();
 const num=(f:FormData,k:string)=>Number(str(f,k));
 const check=(f:FormData,k:string)=>f.get(k)==='on';
@@ -48,7 +49,57 @@ export async function logout(){
 }
 export async function reset(f:FormData){const c=await db();const {error}=await c.auth.resetPasswordForEmail(str(f,'email'),{redirectTo:process.env.NEXT_PUBLIC_SITE_URL+'/auth/callback?next=/reset-password'});if(error)throw new Error(error.message);redirect('/forgot-password?message=Check+your+email');}
 export async function password(f:FormData){const {client,user}=await authorize();const p=z.string().min(8).parse(str(f,'password'));fail((await client.auth.updateUser({password:p})).error);if(process.env.SUPABASE_SERVICE_ROLE_KEY)fail((await adminClient().from('profiles').update({must_change_password:false}).eq('id',user.id)).error);await recordActivity(user.id,'password_changed');redirect('/');}
-export async function register(f:FormData){const {client}=await authorize('participant');let members:unknown;try{members=JSON.parse(str(f,'members'));}catch{return {ok:false as const,error:'Invalid registration details. Please try again.',fields:{}};}const parsed=validateRegistration({name:str(f,'name'),kind:str(f,'kind'),members});if(!parsed.ok)return parsed;const {data,error}=await client.rpc('register_team',{team_name:parsed.data.name,participation:parsed.data.kind,members:parsed.data.members});if(error||!data)return {ok:false as const,error:registrationError(error),fields:{}};revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');return {ok:true as const};}
+export async function register(f:FormData){
+  const {client}=await authorize('participant');
+  let members:unknown;
+  try{members=JSON.parse(str(f,'members'));}
+  catch{return {ok:false as const,error:'Invalid registration details. Please try again.',fields:{}};}
+  const parsed=validateRegistration({name:str(f,'name'),kind:str(f,'kind'),avatar:str(f,'avatar')||undefined,members});
+  if(!parsed.ok)return parsed;
+  let {data,error}=await client.rpc('register_team',{
+    team_name:parsed.data.name,
+    participation:parsed.data.kind,
+    members:parsed.data.members,
+    team_avatar:parsed.data.avatar,
+  });
+  if(error&&['PGRST202','42883'].includes(error.code||'')){
+    const fallback=await client.rpc('register_team',{
+      team_name:parsed.data.name,
+      participation:parsed.data.kind,
+      members:parsed.data.members,
+    });
+    data=fallback.data;
+    error=fallback.error;
+  }
+  if(error||!data)return {ok:false as const,error:registrationError(error),fields:{}};
+  revalidatePath('/participant/register');
+  revalidatePath('/participant/team');
+  revalidatePath('/participant/dashboard');
+  revalidatePath('/participant/profile');
+  return {ok:true as const};
+}
+
+export async function updateTeamAvatar(avatarId:string):Promise<{ok:true}|{ok:false;error:string}>{
+  const {client,user}=await authorize('participant');
+  if(!isValidTeamAvatar(avatarId)) return {ok:false,error:'Choose one of the 20 available team avatars.'};
+  const res=await client.rpc('update_team_avatar',{new_avatar:avatarId});
+  if(res.error){
+    if(['PGRST202','42883','42703'].includes(res.error.code||'')){
+      return {ok:false,error:'Team avatar migration (012_team_avatars.sql) has not been applied yet.'};
+    }
+    return {ok:false,error:'Could not update team avatar. Please try again.'};
+  }
+  await recordActivity(user.id,'team_avatar_updated',{id:String(res.data||''),target:avatarId});
+  try{
+    const service=adminClient();
+    await syncPublishedLeaderboards(service as unknown as Awaited<ReturnType<typeof db>>);
+  }catch{/* Non-critical if service role is unavailable or no published board exists. */}
+  for(const path of [
+    '/participant/team','/participant/dashboard','/participant/profile','/participant/leaderboard',
+    '/admin/teams','/admin/leaderboard','/admin/attendance','/attendance/teams','/attendance/attendance','/judge/teams',
+  ]) revalidatePath(path);
+  return {ok:true};
+}
 export async function requestSelectionOtp(f:FormData){const {client,user,profile}=await authorize('participant');const p=z.string().uuid().safeParse(str(f,'id'));if(!p.success)return {error:'Invalid problem statement'};const [s,t,problem,selected]=await Promise.all([client.from('event_settings').select('selection_open,allow_change').single(),client.from('teams').select('id').eq('owner',user.id).eq('status','approved').maybeSingle(),client.from('problem_statements').select('id,capacity').eq('id',p.data).eq('published',true).maybeSingle(),client.from('problem_selections').select('problem_id').maybeSingle()]);if(!s.data?.selection_open||!t.data||!problem.data)return {error:'Problem selection is unavailable'};const attendance=await client.from('team_attendance').select('team_id').eq('team_id',t.data.id).maybeSingle();if(attendance.error||!attendance.data)return {error:'Attendance check-in at the reception desk is required before selecting a problem statement.'};if(selected.data&&(selected.data.problem_id===p.data||!s.data.allow_change))return {error:'A problem has already been selected'};const counts=await client.rpc('problem_counts');if(counts.error||Number(counts.data?.find((x:{problem_id:string;selected:number})=>x.problem_id===p.data)?.selected||0)>=problem.data.capacity)return {error:'Problem is full or unavailable'};const sent=await sendOtp(profile.email.toLowerCase(),'selection',user.id+':'+p.data);if(sent.ok)await recordActivity(user.id,'problem_selection_code_requested',{id:p.data});return sent;}
 export async function choose(f:FormData){const {user,profile}=await authorize('participant');const p=z.string().uuid().safeParse(str(f,'id'));const code=str(f,'otp');if(!p.success||!/^\d{6}$/.test(code))return {error:'Enter a valid six-digit code'};const email=profile.email.toLowerCase();const {data,error}=await adminClient().rpc('select_problem_verified',{u:user.id,p:p.data,d:otpDigest(email,'selection',user.id+':'+p.data,code)});if(error||data!=='ok')return {error:error?'Could not verify selection. Contact the organizer.':String(data)};await recordActivity(user.id,'problem_selected',{id:p.data});revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');return {ok:true};}
 export async function evaluate(f:FormData){const {client,user}=await authorize('judge');const ids=z.object({round:z.string().uuid(),team:z.string().uuid(),mode:z.enum(['draft','submit'])}).safeParse({round:str(f,'round_id'),team:str(f,'team_id'),mode:str(f,'mode')});if(!ids.success)return {ok:false as const,error:'Select a valid assigned round and team.'};const {round,team,mode}=ids.data;const [roundResult,existing]=await Promise.all([client.from('rounds').select('max_marks,evaluation_open,completed').eq('id',round).maybeSingle(),client.from('evaluations').select('submitted').eq('round_id',round).eq('team_id',team).eq('judge_id',user.id).maybeSingle()]);if(roundResult.error||!roundResult.data?.evaluation_open||roundResult.data.completed)return {ok:false as const,error:'Evaluation is closed or unavailable for this round.'};if(existing.error)return {ok:false as const,error:'Unable to load the existing evaluation.'};if(existing.data?.submitted&&mode==='draft')return {ok:false as const,error:'This evaluation is already submitted. Use Update evaluation to change marks.'};const marks=validateMarks(str(f,'marks'),Number(roundResult.data.max_marks));if(!marks.ok)return marks;const result=await client.rpc('save_evaluation',{r:round,t:team,m:marks.marks,feedback:str(f,'remarks'),final:mode==='submit'});if(result.error)return {ok:false as const,error:evaluationError(result.error)};for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/dashboard'])revalidatePath(path);return {ok:true as const,message:mode==='submit'?'Evaluation submitted. Marks have been saved to the admin leaderboard.':'Draft saved. Submit the evaluation to include marks in the leaderboard.'};}
@@ -354,6 +405,7 @@ export type ScannedAttendanceTeam={
   id:string;
   code:string;
   name:string;
+  avatar?:string|null;
   kind:string;
   status:string;
   createdAt:string;
@@ -375,8 +427,8 @@ export async function lookupAttendanceTicket(rawCode:string):Promise<
   if(!parsed.ok) return {ok:false,error:parsed.error};
 
   const teamQuery=parsed.kind==='team_id'
-    ?client.from('teams').select('id,number,name,kind,status,created_at').eq('id',parsed.teamId).maybeSingle()
-    :client.from('teams').select('id,number,name,kind,status,created_at').eq('number',parsed.number).maybeSingle();
+    ?client.from('teams').select('*').eq('id',parsed.teamId).maybeSingle()
+    :client.from('teams').select('*').eq('number',parsed.number).maybeSingle();
   const teamRes=await teamQuery;
   if(teamRes.error) return {ok:false,error:'Unable to look up registration. Try again.'};
   if(!teamRes.data) return {ok:false,error:'No team found for this ticket.'};
@@ -409,6 +461,7 @@ export async function lookupAttendanceTicket(rawCode:string):Promise<
       id:team.id,
       code:'HACK-'+String(team.number).padStart(4,'0'),
       name:team.name,
+      avatar:team.avatar??null,
       kind:team.kind,
       status:team.status,
       createdAt:team.created_at,

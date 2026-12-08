@@ -1,14 +1,14 @@
 export function rank<T extends {score:number;name:string}>(rows:T[]):(T&{rank:number})[];
-type Team={id:string;number:number;name:string;status:string};
+type Team={id:string;number:number;name:string;status:string;avatar?:string|null};
 type Round={id:string;name:string;position?:number;published?:boolean|null;max_marks?:number|string};
 type Eligible={round_id:string;team_id:string};
 type Assignment={round_id:string;judge_id:string};
 type Evaluation=Eligible&{judge_id:string;marks:number|string;submitted:boolean};
 type Override=Eligible&{marks:number|string;reason?:string|null};
 type Score={round_id:string;round:string;average:number|null;score:number|null;complete:boolean;overridden:boolean;overrideReason:string|null;evaluated:number;expected:number};
-type Ranking={id:string;name:string;number:number;score:number;provisional:boolean;scores:Score[];rank:number};
-type RosterEntry={id:string;name:string;number:number;score:number|null;provisional:boolean;scores:Score[];rank:number|null};
-type LeaderboardEntry={rank:number|null;name:string;score:number|null;provisional?:boolean;scores?:{round_id:string;round:string;position?:number;complete:boolean;score:number|null}[]};
+type Ranking={id:string;name:string;number:number;avatar:string|null;score:number;provisional:boolean;scores:Score[];rank:number};
+type RosterEntry={id:string;name:string;number:number;avatar:string|null;score:number|null;provisional:boolean;scores:Score[];rank:number|null};
+type LeaderboardEntry={id?:string;number?:number;avatar?:string|null;rank:number|null;name:string;score:number|null;provisional?:boolean;scores?:{round_id:string;round:string;position?:number;complete:boolean;score:number|null}[]};
 export function calculate(teams:Team[],rounds:Round[],eligible:Eligible[],assignments:Assignment[],evaluations:Evaluation[],overrides:Override[],scope?:string):Ranking[];
 export function leaderboardRoster(teams:Team[],rounds:Round[],eligible:Eligible[],assignments:Assignment[],evaluations:Evaluation[],overrides:Override[],scope?:string):RosterEntry[];
 export function orderRounds<T extends Round>(rounds:T[]):T[];

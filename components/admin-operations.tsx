@@ -37,6 +37,7 @@ const actionLabels:Record<string,string>={
   attendance_removed:'Team attendance removed',
   attendance_marker_deleted:'Attendance marker deleted',
   attendance_marker_switch:'Attendance marker status updated',
+  team_avatar_updated:'Team avatar updated',
   announcement:'Announcement saved',
   publish:'Leaderboard published',
   unpublish:'Leaderboard unpublished',

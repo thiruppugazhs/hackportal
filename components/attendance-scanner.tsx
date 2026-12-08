@@ -5,6 +5,7 @@ import {useRouter} from 'next/navigation';
 import jsQR from 'jsqr';
 import {Camera,CameraOff,CheckCircle2,QrCode,Search,Upload,UserCheck} from 'lucide-react';
 import {lookupAttendanceTicket,markTeamAttendance,type ScannedAttendanceTeam} from '@/app/actions';
+import TeamAvatar from './team-avatar';
 
 function formatTime(iso: string | null, timezone: string): string {
   if (!iso) return '—';
@@ -290,12 +291,15 @@ export default function AttendanceScanner({timezone = 'Asia/Kolkata'}: {timezone
         ) : (
           <div className="stack">
             <div className="row">
-              <div>
-                <h3 className="attendance-team-title">{scannedTeam.name}</h3>
-                <p className="muted">
-                  {scannedTeam.code} · <span className="team-status">{scannedTeam.kind}</span> ·{' '}
-                  {scannedTeam.members.length} {scannedTeam.members.length === 1 ? 'member' : 'members'}
-                </p>
+              <div className="team-identity-inline">
+                <TeamAvatar avatarId={scannedTeam.avatar} teamName={scannedTeam.name} size="md" />
+                <div>
+                  <h3 className="attendance-team-title">{scannedTeam.name}</h3>
+                  <p className="muted">
+                    {scannedTeam.code} · <span className="team-status">{scannedTeam.kind}</span> ·{' '}
+                    {scannedTeam.members.length} {scannedTeam.members.length === 1 ? 'member' : 'members'}
+                  </p>
+                </div>
               </div>
               <span className={'health-status ' + (scannedTeam.checkedIn ? 'health-ok' : 'health-attention')}>
                 {scannedTeam.checkedIn ? 'Checked in' : 'Not checked in'}

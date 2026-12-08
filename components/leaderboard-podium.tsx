@@ -1,11 +1,13 @@
 'use client';
 
 import {Crown,Sparkles} from 'lucide-react';
+import {getTeamAvatar} from '@/lib/team-avatars.mjs';
 
 export type PodiumEntry = {
   id: string;
   name: string;
   code?: string;
+  avatar?: string | null;
   rank: number;
   total: number;
 };
@@ -17,17 +19,6 @@ type LeaderboardPodiumProps = {
   interactive?: boolean;
   onSelectTeam?: (teamId: string) => void;
 };
-
-function initialsOf(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() || '')
-      .join('') || 'T'
-  );
-}
 
 const SLOTS = [
   {index: 1, place: 2, tier: 'silver'},
@@ -82,29 +73,23 @@ export default function LeaderboardPodium({
 
           const clickable = Boolean(interactive && onSelectTeam);
           const displayRank = entry.rank ?? place;
+          const avatar = getTeamAvatar(entry.avatar);
 
           const content = (
             <>
               <div className="podium-crest-wrap">
                 {place === 1 && (
                   <span className="podium-crown" aria-hidden="true">
-                    <Crown size={22} strokeWidth={2.1} />
+                    <Crown size={24} strokeWidth={2.1} />
                   </span>
                 )}
-                <div className="podium-crest">
-                  <svg
-                    className="podium-crest-svg"
-                    viewBox="0 0 88 96"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M44 3L82 22V56C82 74 65 87 44 93C23 87 6 74 6 56V22L44 3Z"
-                      className="podium-crest-shape"
-                      strokeWidth="3"
-                    />
-                  </svg>
-                  <span className="podium-crest-initials">{initialsOf(entry.name)}</span>
+                <div className="podium-avatar-badge">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={avatar.src}
+                    alt={`${entry.name} — ${avatar.name} avatar`}
+                    className="podium-avatar-img"
+                  />
                 </div>
                 <div className="podium-stars" aria-hidden="true">
                   <Sparkles size={13} />

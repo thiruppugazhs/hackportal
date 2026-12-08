@@ -8,6 +8,7 @@ import {saveTeamLeaderboardScores,toggleLeaderboardPublication} from '@/app/acti
 import {EmptyState} from './ui';
 import LeaderboardPodium,{type PodiumEntry} from './leaderboard-podium';
 import LeaderboardScoreboard,{type ScoreboardRow} from './leaderboard-scoreboard';
+import TeamAvatar from './team-avatar';
 
 export type LeaderboardRoundColumn = {
   id: string;
@@ -31,6 +32,7 @@ export type LeaderboardTeamRow = {
   id: string;
   code: string;
   name: string;
+  avatar?: string | null;
   rank: number | null;
   total: number | null;
   rounds: Record<string, LeaderboardTeamRoundScore>;
@@ -263,6 +265,7 @@ export default function AdminLeaderboard({
         id: team.id,
         name: team.name,
         code: team.code,
+        avatar: team.avatar,
         rank: team.rank ?? 1,
         total: team.total ?? 0,
       })),
@@ -275,6 +278,7 @@ export default function AdminLeaderboard({
         rank: team.rank,
         name: team.name,
         code: team.code,
+        avatar: team.avatar,
         scores: rounds.map((round) => {
           const cell = team.rounds[round.id];
           return {
@@ -399,10 +403,15 @@ export default function AdminLeaderboard({
 
             <section className="record-detail stack">
               <header className="leaderboard-dialog-header">
-                <h2>{activeTeam.name}</h2>
-                <p className="muted">
-                  {activeTeam.code} · {activeTeam.rank !== null ? `Rank #${activeTeam.rank}` : 'Unranked'}
-                </p>
+                <div className="team-identity-inline">
+                  <TeamAvatar avatarId={activeTeam.avatar} teamName={activeTeam.name} size="md" />
+                  <div>
+                    <h2>{activeTeam.name}</h2>
+                    <p className="muted">
+                      {activeTeam.code} · {activeTeam.rank !== null ? `Rank #${activeTeam.rank}` : 'Unranked'}
+                    </p>
+                  </div>
+                </div>
               </header>
 
               <div className="leaderboard-dialog-summary">

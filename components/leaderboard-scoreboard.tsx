@@ -1,12 +1,14 @@
 'use client';
 
 import {EmptyState} from './ui';
+import TeamAvatar from './team-avatar';
 
 export type ScoreboardRow = {
   id: string;
   rank: number | null;
   name: string;
   code?: string;
+  avatar?: string | null;
   scores: {
     value: number | null;
     overridden?: boolean;
@@ -67,9 +69,12 @@ export default function LeaderboardScoreboard({
                     <span className="sb-cell sb-col-rank sb-rank-num" role="cell">
                       {formatRank(row.rank)}
                     </span>
-                    <span className="sb-cell sb-col-team" role="cell">
-                      <span className="sb-team-name">{row.name}</span>
-                      {row.code && <span className="sb-team-code">{row.code}</span>}
+                    <span className="sb-cell sb-col-team sb-team-cell" role="cell">
+                      <TeamAvatar avatarId={row.avatar} teamName={row.name} size="sm" className="sb-team-avatar" />
+                      <span className="sb-team-text">
+                        <span className="sb-team-name">{row.name}</span>
+                        {row.code && <span className="sb-team-code">{row.code}</span>}
+                      </span>
                     </span>
                     {row.scores.map((cell, index) => (
                       <span key={index} className="sb-cell sb-col-num sb-score-num" role="cell">
