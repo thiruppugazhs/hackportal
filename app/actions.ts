@@ -16,7 +16,28 @@ const date=(f:FormData,k:string)=>str(f,k)?new Date(str(f,k)+'+05:30').toISOStri
 function fail(error:{message:string}|null){if(error)throw new Error(error.message);}
 export async function login(f:FormData){const c=await db();const {data,error}=await c.auth.signInWithPassword({email:str(f,'email'),password:String(f.get('password')||'')});if(error)redirect('/login?error='+encodeURIComponent(error.message==='fetch failed'?'Unable to connect to Supabase. Check your internet connection and project settings.':error.message));const result=await c.from('profiles').select('role,active,must_change_password,email_verified').eq('id',data.user.id).single();if(result.error||!result.data?.active||(result.data.role==='participant'&&!result.data.email_verified)){await c.auth.signOut();redirect('/login?error='+encodeURIComponent(result.error?'Your account profile is unavailable. Ask the organizer to check the database setup.':'Your account is inactive or email verification is incomplete.'));}await recordActivity(data.user.id,'signed_in');redirect(result.data.must_change_password?'/reset-password':'/'+result.data.role+'/dashboard');}
 export async function requestSignupOtp(f:FormData){const email=z.string().email().safeParse(str(f,'email').toLowerCase());if(!email.success)return {error:'Enter a valid email address'};return sendOtp(email.data,'signup',email.data);}
-export async function signup(f:FormData){const parsed=z.object({name:z.string().min(2),email:z.string().email(),phone:z.string().min(7),password:z.string().min(8),otp:z.string().regex(/^\d{6}$/)}).safeParse(Object.fromEntries(f));if(!parsed.success)return {error:'Complete all fields and enter the six-digit verification code.'};const v=parsed.data;v.email=v.email.toLowerCase().trim();if(v.password!==String(f.get('confirm')||''))return {error:'Passwords do not match'};const service=adminClient();const verification=await service.rpc('consume_email_challenge',{e:v.email,p:'signup',t:v.email,d:otpDigest(v.email,'signup',v.email,v.otp)});if(verification.error||!verification.data)return {error:'Invalid or expired verification code. Request a new code if needed.'};const {data,error}=await service.auth.admin.createUser({email:v.email,password:v.password,email_confirm:true,user_metadata:{name:v.name,phone:v.phone}});if(error||!data.user)return {error:'Could not create account. If you already have an account, sign in instead.'};const result=await service.from('profiles').update({email_verified:true}).eq('id',data.user.id).eq('role','participant').select('id').single();if(result.error)return {error:'Account created but verification could not be recorded. Contact the organizer.'};await recordActivity(data.user.id,'account_created');return {ok:true};}
+export async function signup(f:FormData){
+  const parsed=z.object({name:z.string().min(2),email:z.string().email(),phone:z.string().min(7),password:z.string().min(8),otp:z.string().regex(/^\d{6}$/)}).safeParse(Object.fromEntries(f));
+  if(!parsed.success)return {error:'Complete all fields and enter the six-digit verification code.'};
+  const v=parsed.data;
+  v.email=v.email.toLowerCase().trim();
+  if(v.password!==String(f.get('confirm')||''))return {error:'Passwords do not match'};
+  const service=adminClient();
+  const verification=await service.rpc('consume_email_challenge',{e:v.email,p:'signup',t:v.email,d:otpDigest(v.email,'signup',v.email,v.otp)});
+  if(verification.error||!verification.data)return {error:'Invalid or expired verification code. Request a new code if needed.'};
+  const {data,error}=await service.auth.admin.createUser({email:v.email,password:v.password,email_confirm:true,user_metadata:{name:v.name,phone:v.phone}});
+  if(error||!data.user)return {error:'Could not create account. If you already have an account, sign in instead.'};
+  const result=await service.from('profiles').update({email_verified:true}).eq('id',data.user.id).eq('role','participant').select('id').single();
+  if(result.error)return {error:'Account created but verification could not be recorded. Contact the organizer.'};
+  await recordActivity(data.user.id,'account_created');
+  const client=await db();
+  const signedIn=await client.auth.signInWithPassword({email:v.email,password:v.password});
+  if(!signedIn.error){
+    await recordActivity(data.user.id,'signed_in');
+    return {ok:true,redirectTo:'/participant/dashboard'};
+  }
+  return {ok:true,redirectTo:'/login?message=Account+created.+Sign+in+to+continue.'};
+}
 export async function logout(){
   const client=await db();
   const {data}=await client.auth.getClaims();
