@@ -518,6 +518,7 @@ case 'leaderboard': {
       roundIds:savedConfig.roundIds,
       includeTotal:savedConfig.includeTotal,
       publishScoreboard:savedConfig.publishScoreboard,
+      podiumEnabled:savedConfig.podiumEnabled,
       revealedPlaces:savedConfig.revealedPlaces,
     }}
   />;
@@ -571,7 +572,7 @@ case 'leaderboard': {
   const publishedBoards=pubs.filter(publication=>publication.published);
   const renderedBoards=publishedBoards.flatMap(publication=>{
     const parsed=parsePublishedLeaderboard(publication.entries);
-    const showPodium=publication.scope==='overall'?parsed.revealedPlaces.length>0:parsed.entries.length>0;
+    const showPodium=publication.scope==='overall'?parsed.podiumEnabled:parsed.entries.length>0;
     const showScoreboard=publication.scope==='overall'?parsed.publishScoreboard:true;
     if(!showPodium&&!showScoreboard) return [];
 

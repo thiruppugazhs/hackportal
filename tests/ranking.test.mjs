@@ -206,11 +206,22 @@ test('staged podium reveal hides unrevealed positions and separates common leade
     {round_id:'r1',team_id:'t3',marks:78},
   ];
 
+  // Step 0: Enable podium empty -> podiumEnabled true, no positions revealed yet, zero spoilers
+  const emptyPodium=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
+    mode:'all',includeTotal:true,publishScoreboard:true,podiumEnabled:true,revealedPlaces:[],
+  });
+  const parsedEmptyPodium=parsePublishedLeaderboard(emptyPodium);
+  assert.equal(parsedEmptyPodium.podiumEnabled,true);
+  assert.deepEqual(parsedEmptyPodium.revealedPlaces,[]);
+  assert.deepEqual(parsedEmptyPodium.podiumEntries,[]);
+  assert.equal(parsedEmptyPodium.entries.length,3);
+
   // Step 1: Reveal Third Position only, common leaderboard unpublished -> zero spoilers for 1st/2nd or full list
   const thirdOnly=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
-    mode:'all',includeTotal:true,publishScoreboard:false,revealedPlaces:[3],
+    mode:'all',includeTotal:true,publishScoreboard:false,podiumEnabled:true,revealedPlaces:[3],
   });
   const parsedThird=parsePublishedLeaderboard(thirdOnly);
+  assert.equal(parsedThird.podiumEnabled,true);
   assert.equal(parsedThird.publishScoreboard,false);
   assert.deepEqual(parsedThird.revealedPlaces,[3]);
   assert.deepEqual(parsedThird.entries,[]);
@@ -220,18 +231,19 @@ test('staged podium reveal hides unrevealed positions and separates common leade
 
   // Step 2: Reveal Second Position too -> 2nd and 3rd visible, 1st still hidden
   const secondAndThird=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
-    mode:'all',includeTotal:true,publishScoreboard:false,revealedPlaces:[2,3],
+    mode:'all',includeTotal:true,publishScoreboard:false,podiumEnabled:true,revealedPlaces:[2,3],
   });
   assert.deepEqual(secondAndThird.podiumEntries.map(p=>({slot:p.slot,name:p.name})),[
     {slot:2,name:'Silver Team'},
     {slot:3,name:'Bronze Team'},
   ]);
 
-  // Step 3: Publish common leaderboard without podium revealed -> entries present, podiumEntries empty
+  // Step 3: Hide podium while common leaderboard stays published -> podiumEnabled false, reveals cleared
   const commonOnly=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
-    mode:'all',includeTotal:true,publishScoreboard:true,revealedPlaces:[],
+    mode:'all',includeTotal:true,publishScoreboard:true,podiumEnabled:false,revealedPlaces:[1,2,3],
   });
   assert.equal(commonOnly.publishScoreboard,true);
+  assert.equal(commonOnly.podiumEnabled,false);
   assert.deepEqual(commonOnly.revealedPlaces,[]);
   assert.deepEqual(commonOnly.podiumEntries,[]);
   assert.equal(commonOnly.entries.length,3);

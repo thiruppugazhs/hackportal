@@ -40,10 +40,9 @@ export default function LeaderboardPodium({
   onSelectTeam,
 }: LeaderboardPodiumProps) {
   const hasExplicitSlots = entries.some((item) => item.slot !== undefined);
-  const showPoppers = !revealedPlaces || revealedPlaces.length > 0;
-  const burstKey = (revealedPlaces ?? adminRevealedPlaces ?? []).join('-');
-
-  if (!entries.length && (!revealedPlaces || revealedPlaces.length === 0)) return null;
+  const activeRevealed = revealedPlaces ?? [1, 2, 3];
+  const showPoppers = activeRevealed.length > 0;
+  const burstKey = (adminRevealedPlaces ?? activeRevealed).join('-');
 
   return (
     <section className="podium-stage" aria-label="Top three leaderboard podium">
@@ -62,85 +61,67 @@ export default function LeaderboardPodium({
 
       <div className="podium-arena">
         {SLOTS.map(({index, place, tier, ordinal}) => {
-          const isLocked = revealedPlaces ? !revealedPlaces.includes(place) : false;
-          if (isLocked) {
-            return (
-              <div
-                key={`mystery-${place}`}
-                className={`podium-column podium-column-${tier} is-mystery`}
-                aria-label={`${ordinal}, to be revealed`}
-              >
-                <div className="podium-crest-wrap">
-                  <div className="podium-mystery-crest" aria-hidden="true">?</div>
-                </div>
-                <div className="podium-team-meta">
-                  <strong className="podium-team-name podium-mystery-title">{ordinal}</strong>
-                  <span className="podium-team-code">To be revealed</span>
-                </div>
-                <div className="podium-pedestal">
-                  <div className="podium-pedestal-top" />
-                  <div className="podium-pedestal-body">
-                    <span className="podium-medal">
-                      <span className="podium-medal-ring">{place}</span>
-                    </span>
+          const slotRevealed = activeRevealed.includes(place);
+          const entry = slotRevealed
+            ? (hasExplicitSlots ? entries.find((item) => item.slot === place) : entries[index])
+            : undefined;
+          const isRevealed = Boolean(slotRevealed && entry);
+          const clickable = Boolean(interactive && onSelectTeam && isRevealed && entry);
+          const displayRank = entry?.rank ?? place;
+          const avatar = entry ? getTeamAvatar(entry.avatar) : null;
+
+          return (
+            <div
+              key={place}
+              className={`podium-column podium-column-${tier} ${isRevealed ? 'is-revealed' : 'is-empty-pad'}${clickable ? ' is-interactive' : ''}`}
+              role={clickable ? 'button' : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              onClick={clickable && entry ? () => onSelectTeam?.(entry.id) : undefined}
+              onKeyDown={
+                clickable && entry
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectTeam?.(entry.id);
+                      }
+                    }
+                  : undefined
+              }
+              aria-label={
+                isRevealed && entry
+                  ? `Rank ${displayRank}, ${entry.name}${entry.code ? ', ' + entry.code : ''}, ${entry.total} points${clickable ? '. Click to edit scores.' : ''}`
+                  : `${ordinal}, waiting to be revealed`
+              }
+            >
+              <div className="podium-winner-slot" aria-hidden={!isRevealed}>
+                {isRevealed && entry && avatar && (
+                  <div className="podium-winner-content">
+                    <div className="podium-crest-wrap">
+                      {place === 1 && (
+                        <span className="podium-crown" aria-hidden="true">
+                          <Crown size={22} strokeWidth={2.1} />
+                        </span>
+                      )}
+                      <div className="podium-avatar-badge">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={avatar.src}
+                          alt={`${entry.name} — ${avatar.name} avatar`}
+                          className="podium-avatar-img"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="podium-team-meta">
+                      <strong className="podium-team-name">{entry.name}</strong>
+                      {entry.code && <span className="podium-team-code">{entry.code}</span>}
+                      <span className="podium-team-score">
+                        <strong>{entry.total}</strong>
+                        <small>pts</small>
+                      </span>
+                    </div>
                   </div>
-                </div>
-              </div>
-            );
-          }
-
-          const entry = hasExplicitSlots
-            ? entries.find((item) => item.slot === place)
-            : entries[index];
-          if (!entry) {
-            return (
-              <div
-                key={place}
-                className={`podium-column podium-column-${tier} is-vacant`}
-                aria-hidden="true"
-              >
-                <div className="podium-pedestal">
-                  <div className="podium-pedestal-top" />
-                  <div className="podium-pedestal-body">
-                    <span className="podium-medal">
-                      <span className="podium-medal-ring">{place}</span>
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          }
-
-          const clickable = Boolean(interactive && onSelectTeam);
-          const displayRank = entry.rank ?? place;
-          const avatar = getTeamAvatar(entry.avatar);
-          const isLiveToParticipants = adminRevealedPlaces ? adminRevealedPlaces.includes(place) : false;
-
-          const content = (
-            <>
-              <div className="podium-crest-wrap">
-                {place === 1 && (
-                  <span className="podium-crown" aria-hidden="true">
-                    <Crown size={22} strokeWidth={2.1} />
-                  </span>
                 )}
-                <div className="podium-avatar-badge">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={avatar.src}
-                    alt={`${entry.name} — ${avatar.name} avatar`}
-                    className="podium-avatar-img"
-                  />
-                </div>
-              </div>
-
-              <div className="podium-team-meta">
-                <strong className="podium-team-name">{entry.name}</strong>
-                {entry.code && <span className="podium-team-code">{entry.code}</span>}
-                <span className="podium-team-score">
-                  <strong>{entry.total}</strong>
-                  <small>pts</small>
-                </span>
               </div>
 
               <div className="podium-pedestal">
@@ -149,39 +130,13 @@ export default function LeaderboardPodium({
                   <span className="podium-medal" aria-label={`Rank ${displayRank}`}>
                     <span className="podium-medal-ring">{displayRank}</span>
                   </span>
-                  {adminRevealedPlaces && (
-                    <span className={'podium-reveal-status' + (isLiveToParticipants ? ' is-live' : '')}>
-                      {isLiveToParticipants ? 'Revealed' : 'Hidden'}
-                    </span>
+                  {!isRevealed && (
+                    <span className="podium-pad-label" aria-hidden="true">{place}</span>
                   )}
                   {clickable && <span className="podium-edit-hint">Edit scores</span>}
                 </div>
               </div>
-            </>
-          );
-
-          if (clickable) {
-            return (
-              <button
-                key={`${place}-${entry.id}`}
-                type="button"
-                className={`podium-column podium-column-${tier} is-interactive`}
-                onClick={() => onSelectTeam?.(entry.id)}
-                aria-label={`Rank ${displayRank}, ${entry.name}${entry.code ? ', ' + entry.code : ''}, ${entry.total} points. Click to edit scores.`}
-              >
-                {content}
-              </button>
-            );
-          }
-
-          return (
-            <article
-              key={`${place}-${entry.id}`}
-              className={`podium-column podium-column-${tier}`}
-              aria-label={`Rank ${displayRank}, ${entry.name}${entry.code ? ', ' + entry.code : ''}, ${entry.total} points`}
-            >
-              {content}
-            </article>
+            </div>
           );
         })}
       </div>

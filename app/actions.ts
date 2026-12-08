@@ -363,6 +363,7 @@ const leaderboardPublishConfigSchema=z.object({
   roundIds:z.array(z.string().uuid()).default([]),
   includeTotal:z.boolean().default(true),
   publishScoreboard:z.boolean().default(true),
+  podiumEnabled:z.boolean().default(false),
   revealedPlaces:z.array(z.union([z.literal(1),z.literal(2),z.literal(3)])).default([]),
   label:z.string().max(120).nullable().optional(),
 });
@@ -407,6 +408,7 @@ export async function toggleLeaderboardPublication(
     roundIds?:string[];
     includeTotal?:boolean;
     publishScoreboard?:boolean;
+    podiumEnabled?:boolean;
     revealedPlaces?:(1|2|3)[];
     label?:string|null;
   },
@@ -414,16 +416,23 @@ export async function toggleLeaderboardPublication(
   const {client,user}=await authorize('admin');
   const parsedConfig=leaderboardPublishConfigSchema.safeParse({
     publishScoreboard:publish,
-    revealedPlaces:publish?[1,2,3]:[],
+    podiumEnabled:false,
+    revealedPlaces:[],
     ...(config??{}),
   });
   if(!parsedConfig.success) return {ok:false as const,error:'Select valid leaderboard display options.'};
   const cfg=parsedConfig.data;
-  const anyPublished=Boolean(cfg.publishScoreboard||cfg.revealedPlaces.length>0);
+  const podiumOn=Boolean(cfg.podiumEnabled||cfg.revealedPlaces.length>0);
+  const effectiveCfg={
+    ...cfg,
+    podiumEnabled:podiumOn,
+    revealedPlaces:podiumOn?cfg.revealedPlaces:[],
+  };
+  const anyPublished=Boolean(effectiveCfg.publishScoreboard||effectiveCfg.podiumEnabled);
   const data=await loadLeaderboardData(client);
   const payload=buildPublishedLeaderboard(
     data.teams,data.rounds,data.eligible,data.assignments,data.evaluations,data.overrides,
-    cfg,
+    effectiveCfg,
   );
   const now=new Date().toISOString();
   const result=await client.from('leaderboard_publications').upsert(
@@ -444,6 +453,7 @@ export async function toggleLeaderboardPublication(
       roundIds:payload.roundIds,
       includeTotal:payload.includeTotal,
       publishScoreboard:payload.publishScoreboard,
+      podiumEnabled:payload.podiumEnabled,
       revealedPlaces:payload.revealedPlaces,
       label:payload.label,
     },

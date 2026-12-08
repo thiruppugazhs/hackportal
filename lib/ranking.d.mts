@@ -14,10 +14,10 @@ export function leaderboardRoster(teams:Team[],rounds:Round[],eligible:Eligible[
 export function orderRounds<T extends Round>(rounds:T[]):T[];
 export function roundScores(rounds:Round[],eligible:Eligible[],assignments:Assignment[],evaluations:Evaluation[],overrides?:Override[],scope?:string):(Score&{team_id:string})[];
 type PodiumPublishedEntry={slot:1|2|3;id?:string;name:string;number?:number;avatar?:string|null;rank:number|null;score:number|null};
-type LeaderboardPublishConfig={mode:'all'|'custom';roundIds:string[];includeTotal:boolean;publishScoreboard?:boolean;revealedPlaces?:(1|2|3)[];label?:string|null};
+type LeaderboardPublishConfig={mode:'all'|'custom';roundIds:string[];includeTotal:boolean;publishScoreboard?:boolean;podiumEnabled?:boolean;revealedPlaces?:(1|2|3)[];label?:string|null};
 type LeaderboardPublishPreset={key:string;label:string;mode:'all'|'custom';roundIds:string[]};
-type PublishedLeaderboardPayload={version:2;mode:'all'|'custom';roundIds:string[];includeTotal:boolean;publishScoreboard:boolean;revealedPlaces:(1|2|3)[];label:string;podiumEntries:PodiumPublishedEntry[];entries:LeaderboardEntry[]};
-type ParsedPublishedLeaderboard={mode:'all'|'custom';roundIds:string[];includeTotal:boolean;publishScoreboard:boolean;revealedPlaces:(1|2|3)[];label:string|null;podiumEntries:PodiumPublishedEntry[];entries:LeaderboardEntry[]};
+type PublishedLeaderboardPayload={version:2;mode:'all'|'custom';roundIds:string[];includeTotal:boolean;publishScoreboard:boolean;podiumEnabled:boolean;revealedPlaces:(1|2|3)[];label:string;podiumEntries:PodiumPublishedEntry[];entries:LeaderboardEntry[]};
+type ParsedPublishedLeaderboard={mode:'all'|'custom';roundIds:string[];includeTotal:boolean;publishScoreboard:boolean;podiumEnabled:boolean;revealedPlaces:(1|2|3)[];label:string|null;podiumEntries:PodiumPublishedEntry[];entries:LeaderboardEntry[]};
 export function leaderboardTable(entries:LeaderboardEntry[],rounds:Round[],scope?:string,options?:{includeTotal?:boolean}):{headers:string[];rows:(string|number|null)[][]};
 export function leaderboardSnapshot(entries:(Ranking|RosterEntry)[],rounds:Round[],scope:string):LeaderboardEntry[];
 export function leaderboardPublishPresets(rounds:Round[]):LeaderboardPublishPreset[];
