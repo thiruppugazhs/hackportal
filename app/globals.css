@@ -134,6 +134,11 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 .records-action{display:inline-flex;align-items:center;gap:6px;padding:6px 0;border:0;background:transparent;color:#745000;font-size:13px;font-weight:650;white-space:nowrap}
 .records-action:hover{text-decoration:underline;text-underline-offset:3px}
 .record-row-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
+.request-decisions{display:flex;align-items:center;gap:6px}
+.request-decisions .request-decision{width:36px;min-height:36px;padding:0;font-size:0}
+.request-decisions .request-decision[aria-busy=true]::after{content:"…";font-size:16px}
+.request-decisions .request-approve{color:#16714f}
+[data-theme=dark] .request-decisions .request-approve{color:#80d9ad}
 .health-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:650;white-space:nowrap}
 .health-status:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
 .health-ok{color:#16714f}

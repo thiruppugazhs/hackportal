@@ -52,14 +52,13 @@ else{
   createdRecordId=created.data?.id;
 }break;}
 case 'registration': {
-  const status=z.enum(['pending','approved','rejected','cancelled']).parse(str(f,'status'));
+  const status=section==='registrations'
+    ?z.enum(['approved','rejected']).parse(str(f,'status'))
+    :z.enum(['pending','approved','rejected','cancelled']).parse(str(f,'status'));
   const teamId=z.string().uuid().parse(id);
   const changes={status,...(f.has('name')?{name:str(f,'name')}:{})};
   let query=client.from('teams').update(changes).eq('id',teamId);
-  if(section==='registrations'){
-    const expected=z.enum(['pending','approved','rejected','cancelled']).parse(str(f,'expected_status'));
-    query=query.eq('status',expected);
-  }
+  if(section==='registrations') query=query.eq('status','pending');
   const update=await query.select('id').maybeSingle();
   if(!update.error&&!update.data) throw new Error('This registration changed or is unavailable. Review the current status and try again.');
   result=update;

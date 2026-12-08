@@ -1,5 +1,6 @@
 import {notFound,redirect} from 'next/navigation';
 import Link from 'next/link';
+import {Check,X} from 'lucide-react';
 import {authorize} from '@/lib/supabase';
 import {saveAdmin} from '@/app/actions';
 import {Field,Select,AdminForm,Table,Metrics,EmptyState,FormSection} from '@/components/ui';
@@ -63,7 +64,7 @@ function teamDetail(t:Row){const roster=members.filter(m=>m.team_id===t.id);cons
  <header className="team-detail-header"><div><h2>{t.name}</h2><p className="team-registration-id">{code(t)}</p></div></header>
  <dl className="team-overview"><div><dt>Registration status</dt><dd className="team-status">{t.status}</dd></div><div><dt>Participation</dt><dd className="team-status">{t.kind}</dd></div><div><dt>Team members</dt><dd>{roster.length}</dd></div><div><dt>Problem statement</dt><dd>{selected}</dd></div></dl>
  <div className="team-roster stack"><h3>Members</h3><Table headers={['Name','Email','Mobile number','College','Department','Year','Roll number']} rows={roster.map(m=>[m.name,m.email,m.phone,m.college,m.department,m.year,m.roll])}/></div>
- {role==='admin'&&<div className="team-management stack"><h3>Manage registration</h3><AdminForm action="registration" id={t.id}><Field name="name" label="Team name" value={t.name}/><Select name="status" label="Registration status" value={t.status} options={['pending','approved','rejected','cancelled'].map(x=>[x,x])}/></AdminForm></div>}
+ {role==='admin'&&section==='teams'&&<div className="team-management stack"><h3>Manage registration</h3><AdminForm action="registration" id={t.id}><Field name="name" label="Team name" value={t.name}/><Select name="status" label="Registration status" value={t.status} options={['pending','approved','rejected','cancelled'].map(x=>[x,x])}/></AdminForm></div>}
  </section>;}
 const teamList=(role==='admin'||role==='judge')&&section==='teams'?(
   <RecordsTable label="Teams" columns={['Team name','Registration ID','Participation','Members','Status','Problem statement','Actions']}
@@ -101,31 +102,29 @@ function submissionView(sub:Row){const attachments=files.filter(f=>f.submission_
 let body:React.ReactNode;
 if(role==='admin')switch(section){case 'dashboard':body=<><Metrics items={[["Participant accounts",profiles.filter(p=>p.role==='participant').length],['Registered participants',members.length],['Teams',teams.length],['Pending approvals',teams.filter(t=>t.status==='pending').length],['Published problems',problems.filter(p=>p.published).length],['Active rounds',rounds.filter(r=>r.submissions_open&&r.published).length],['Judges',judges.length],['Submissions',submissions.length],['Evaluations',evaluations.filter(e=>e.submitted).length]]}/><div className="grid"><section className="card stack"><h2>Problem occupancy</h2>{problems.map(p=><div className="stack" key={p.id}><div className="row"><span>{p.title}</span><span>{occupation(p.id)}/{p.capacity}</span></div><div className="progress"><div style={{width:`${Math.min(100,occupation(p.id)/p.capacity*100)}%`}}/></div></div>)}{!problems.length&&<p>No problem statements created.</p>}</section><section className="card stack"><h2>Upcoming deadlines</h2>{rounds.filter(r=>new Date(r.deadline)>new Date()).map(r=><p key={r.id}>{r.name} · {shown(r.deadline,s.timezone)}</p>)}{!rounds.length&&<p>No rounds created.</p>}</section></div></>;break;
 case 'registrations': {
-  const requests=teams.slice().sort((a,b)=>
-    Number(b.status==='pending')-Number(a.status==='pending')||
-    Date.parse(b.created_at)-Date.parse(a.created_at)
-  );
+  const requests=teams.filter(team=>team.status==='pending')
+    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
   body=<RecordsTable label="Registration requests"
-    columns={['Team or participant','Registration ID','Participation','Requested','Status','Actions']}
-    href={moduleHref} search={{value:searchValue,placeholder:'Search by team, name or registration ID…'}}
-    filter={statusFilter} emptyMessage="No registration requests yet."
+    columns={['Registration ID','Participation','Requested date and time','Actions']}
+    href={moduleHref} search={{value:searchValue,placeholder:'Search by registration ID…'}}
+    emptyMessage="No pending registration requests."
     records={requests.map(request=>{
-      const roster=members.filter(member=>member.team_id===request.id);
+      const registrationId=code(request);
       return {
-        id:request.id,filterValue:request.status,
-        searchText:[request.name,code(request),request.kind,...roster.flatMap(member=>[member.name,member.email])].join(' '),
+        id:request.id,searchText:registrationId,
         cells:[
-          request.name,code(request),statusText(request.kind),shown(request.created_at,s.timezone),statusText(request.status),
+          registrationId,statusText(request.kind),
+          <time key="requested" dateTime={request.created_at}>{shown(request.created_at,s.timezone)}</time>,
           <div key={request.id} className="record-row-actions">
             <RecordDialog title={request.name+' registration'}>{teamDetail(request)}</RecordDialog>
-            <form action={saveAdmin} className="record-row-actions">
+            <form action={saveAdmin} className="request-decisions" aria-label={'Decision for '+registrationId}>
               <input type="hidden" name="action" value="registration"/>
               <input type="hidden" name="source" value="requests"/>
               <input type="hidden" name="id" value={request.id}/>
-              <input type="hidden" name="expected_status" value={request.status}/>
-              {request.status!=='approved'&&<PendingButton name="status" value="approved">Accept</PendingButton>}
-              {request.status==='pending'&&<PendingButton className="btn danger" name="status" value="rejected">Reject</PendingButton>}
-              {(request.status==='pending'||request.status==='approved')&&<PendingButton className="btn secondary" name="status" value="cancelled">Cancel</PendingButton>}
+              <PendingButton className="btn secondary request-decision request-approve" name="status" value="approved"
+                title="Approve request" aria-label={'Approve '+registrationId}><Check size={17} aria-hidden="true"/></PendingButton>
+              <PendingButton className="btn danger request-decision" name="status" value="rejected"
+                title="Reject request" aria-label={'Reject '+registrationId}><X size={17} aria-hidden="true"/></PendingButton>
             </form>
           </div>,
         ],
