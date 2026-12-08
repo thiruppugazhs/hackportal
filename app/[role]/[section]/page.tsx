@@ -15,6 +15,8 @@ import RecordDialog from '@/components/record-dialog';
 import RecordsTable from '@/components/records-table';
 import FilterMenu from '@/components/filter-menu';
 import InstantToggle from '@/components/instant-toggle';
+import DeleteRecord from '@/components/delete-record';
+import {ActivityLogs,SystemHealth} from '@/components/admin-operations';
 // Supabase dynamic table queries return heterogeneous rows until generated DB types are available.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row=Record<string,any>;
@@ -25,7 +27,16 @@ const statusText=(s:string)=><span className="status-text">{s}</span>;
 const empty=(s:string)=><div className="card"><EmptyState>{s}</EmptyState></div>;
 const opts=(rows:Row[],key='name')=>rows.map(r=>[r.id,String(r[key])] as [string,string]);
 export const dynamic='force-dynamic';
-export default async function Workspace({params,searchParams}:{params:Promise<{role:string;section:string}>,searchParams:Promise<Record<string,string>>}){const {role,section}=await params;const q=await searchParams;if(role==='admin'&&section==='registrations')redirect('/admin/teams');if(!navigation[role]?.some(x=>x[0]===section))notFound();const {client,profile,user}=await authorize(role);if(profile.must_change_password)redirect('/reset-password');const {results,counts}=await loadWorkspaceData(client,role,section);const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
+export default async function Workspace({params,searchParams}:{params:Promise<{role:string;section:string}>,searchParams:Promise<Record<string,string>>}){const {role,section}=await params;const q=await searchParams;if(!navigation[role]?.some(x=>x[0]===section))notFound();const {client,profile,user}=await authorize(role);if(profile.must_change_password)redirect('/reset-password');if(role==='admin'&&section==='logs')return <ActivityLogs client={client} query={q}/>;
+if(section==='profile')return <section className="card stack">
+  <div className="stack"><h2>{profile.name}</h2><p>{profile.email}{profile.organization?' · '+profile.organization:profile.phone?' · '+profile.phone:''}</p></div>
+  <section id="account-settings" className="stack">
+    <h3>Account settings</h3>
+    <div><Link className="btn secondary" href="/reset-password">Change password</Link></div>
+  </section>
+</section>;
+if(role==='admin'&&section==='system-health')return <SystemHealth client={client}/>;
+const {results,counts}=await loadWorkspaceData(client,role,section);const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
 const moduleHref='/' + role + '/' + section;
 const searchValue=typeof q.search==='string'?q.search:'';
 const roundOptions: [string,string][]=[['','All rounds'],...opts(rounds.slice().sort((a,b)=>a.position-b.position))];
@@ -66,15 +77,18 @@ const teamList=(role==='admin'||role==='judge')&&section==='teams'?(
         id:t.id, filterValue:t.status,
         searchText:[t.name,code(t),t.kind,problem,...roster.flatMap(m=>[m.name,m.college,m.department,m.year])].join(' '),
         cells:[t.name,code(t),statusText(t.kind),roster.length,statusText(t.status),problem,
-          <RecordDialog title={t.name+' team profile'} key={t.id}>{teamDetail(t)}</RecordDialog>],
+          <div className="record-row-actions" key={t.id}>
+            <RecordDialog title={t.name+' team profile'}>{teamDetail(t)}</RecordDialog>
+            {role==='admin'&&<DeleteRecord kind="team" id={t.id} name={t.name}/>}
+          </div>],
       };
     })}
   />
 ):null;
-const announcementsView=['announcements','dashboard'].includes(section)?<div className="stack">{announcements.map(a=><section className="card stack" key={a.id}><div className="row"><h2>{a.title}</h2>{statusText(a.priority)}</div><p style={{whiteSpace:'pre-wrap'}}>{a.message}</p><span className="muted">{shown(a.created_at,s.timezone)}</span>{role==='admin'&&<details><summary>Edit announcement</summary>{announcementForm(a)}</details>}</section>)}{!announcements.length&&empty('No announcements yet.')}</div>:null;
+const announcementsView=['announcements','dashboard'].includes(section)?<div className="stack">{announcements.map(a=><section className="card stack" key={a.id}><div className="row"><h2>{a.title}</h2>{statusText(a.priority)}</div><p style={{whiteSpace:'pre-wrap'}}>{a.message}</p><span className="muted">{shown(a.created_at,s.timezone)}</span>{role==='admin'&&<><details><summary>Edit announcement</summary>{announcementForm(a)}</details><div className="record-row-actions"><DeleteRecord kind="announcement" id={a.id} name={a.title}/></div></>}</section>)}{!announcements.length&&empty('No announcements yet.')}</div>:null;
 function announcementForm(a:Row={}){return <AdminForm action="announcement" id={a.id} button={a.published?'Save changes':'Publish announcement'}>{a.id&&!a.published&&<input type="hidden" name="publish_draft" value="true"/>}<Field name="title" wide value={a.title}/><Field name="message" type="textarea" value={a.message}/><Select name="priority" label="Priority" value={a.priority} options={['normal','important','urgent'].map(x=>[x,x])}/><Select name="audience" label="Audience" value={a.audience} options={['all','participant','judge'].map(x=>[x,x])}/></AdminForm>}
-function problemForm(p:Row={}){return <AdminForm action="problem" id={p.id}><Field name="title" value={p.title}/><Field name="category" value={p.category}/><Field name="description" type="textarea" value={p.description}/><Field name="outcomes" label="Expected outcomes" type="textarea" value={p.outcomes} required={false}/><Field name="reference_url" label="Reference URL" type="url" value={p.reference_url} required={false}/><Field name="capacity" label="Team capacity" type="number" value={p.capacity||10}/></AdminForm>}
-function roundForm(r:Row={}){return <AdminForm action="round" id={r.id}><Field name="name" value={r.name}/><Field name="position" type="number" value={r.position||rounds.length+1}/><Field name="instructions" type="textarea" value={r.instructions}/><Field name="starts_at" type="datetime-local" value={dt(r.starts_at)}/><Field name="deadline" type="datetime-local" value={dt(r.deadline)}/><Field name="max_marks" type="number" value={r.max_marks||100}/><Field name="formats" label="Allowed extensions (comma separated)" value={r.formats?.join(',')||'pdf,ppt,pptx,doc,docx,jpg,jpeg,png,webp,mp4,mov,webm,zip'}/><Field name="max_mb" type="number" value={r.max_mb||25}/><Field name="max_files" type="number" value={r.max_files||3}/></AdminForm>}
+function problemForm(p:Row={}){return <AdminForm action="problem" id={p.id} button={p.id?'Save changes':'Create problem statement'}><Field name="title" value={p.title}/><Field name="category" value={p.category}/><Field name="description" type="textarea" value={p.description}/><Field name="outcomes" label="Expected outcomes" type="textarea" value={p.outcomes} required={false}/><Field name="reference_url" label="Reference URL" type="url" value={p.reference_url} required={false}/><Field name="capacity" label="Team capacity" type="number" value={p.capacity||10}/></AdminForm>}
+function roundForm(r:Row={}){return <AdminForm action="round" id={r.id} button={r.id?'Save changes':'Create round'}><Field name="name" value={r.name}/><Field name="position" type="number" value={r.position||rounds.length+1}/><Field name="instructions" type="textarea" value={r.instructions}/><Field name="starts_at" type="datetime-local" value={dt(r.starts_at)}/><Field name="deadline" type="datetime-local" value={dt(r.deadline)}/><Field name="max_marks" type="number" value={r.max_marks||100}/><Field name="formats" label="Allowed extensions (comma separated)" value={r.formats?.join(',')||'pdf,ppt,pptx,doc,docx,jpg,jpeg,png,webp,mp4,mov,webm,zip'}/><Field name="max_mb" type="number" value={r.max_mb||25}/><Field name="max_files" type="number" value={r.max_files||3}/></AdminForm>}
 const roundControls=[
   ['published','Published'],['submissions_open','Submissions open'],
   ['evaluation_open','Evaluation open'],['completed','Completed'],
@@ -86,10 +100,178 @@ const registrationControls=[
 function submissionView(sub:Row){const attachments=files.filter(f=>f.submission_id===sub.id);return <div className="stack"><div className="row"><h2>{sub.title}</h2>{statusText(sub.status)}</div><div><span className="muted">Project description</span><p style={{whiteSpace:'pre-wrap'}}>{sub.description}</p></div>{sub.links&&<div className="stack"><span className="muted">Project links</span>{String(sub.links).split(/\r?\n/).filter(Boolean).map((link,i)=>link.trim().startsWith('https://')||link.trim().startsWith('http://')?<a key={i} className="file" href={link.trim()} target="_blank" rel="noreferrer">{link}</a>:<p key={i}>{link}</p>)}</div>}<div className="stack"><h3>Attachments ({attachments.length})</h3>{attachments.length?attachments.map(f=><div className="row" key={f.id} style={{justifyContent:'space-between',border:'1px solid #e2e8f0',padding:12,borderRadius:8}}><div><strong>{f.name}</strong><p className="muted">{Math.max(1,Math.round(Number(f.size_bytes)/1024))} KB</p></div><div className="row"><a className="btn secondary" href={'/api/files/'+f.id} target="_blank" rel="noreferrer">Open file</a><a className="btn secondary" href={'/api/files/'+f.id+'?download=1'}>Download</a></div></div>):<p>No attachments submitted.</p>}</div></div>}
 let body:React.ReactNode;
 if(role==='admin')switch(section){case 'dashboard':body=<><Metrics items={[["Participant accounts",profiles.filter(p=>p.role==='participant').length],['Registered participants',members.length],['Teams',teams.length],['Pending approvals',teams.filter(t=>t.status==='pending').length],['Published problems',problems.filter(p=>p.published).length],['Active rounds',rounds.filter(r=>r.submissions_open&&r.published).length],['Judges',judges.length],['Submissions',submissions.length],['Evaluations',evaluations.filter(e=>e.submitted).length]]}/><div className="grid"><section className="card stack"><h2>Problem occupancy</h2>{problems.map(p=><div className="stack" key={p.id}><div className="row"><span>{p.title}</span><span>{occupation(p.id)}/{p.capacity}</span></div><div className="progress"><div style={{width:`${Math.min(100,occupation(p.id)/p.capacity*100)}%`}}/></div></div>)}{!problems.length&&<p>No problem statements created.</p>}</section><section className="card stack"><h2>Upcoming deadlines</h2>{rounds.filter(r=>new Date(r.deadline)>new Date()).map(r=><p key={r.id}>{r.name} · {shown(r.deadline,s.timezone)}</p>)}{!rounds.length&&<p>No rounds created.</p>}</section></div></>;break;
+case 'registrations': {
+  const requests=teams.slice().sort((a,b)=>
+    Number(b.status==='pending')-Number(a.status==='pending')||
+    Date.parse(b.created_at)-Date.parse(a.created_at)
+  );
+  body=<RecordsTable label="Registration requests"
+    columns={['Team or participant','Registration ID','Participation','Requested','Status','Actions']}
+    href={moduleHref} search={{value:searchValue,placeholder:'Search by team, name or registration ID…'}}
+    filter={statusFilter} emptyMessage="No registration requests yet."
+    records={requests.map(request=>{
+      const roster=members.filter(member=>member.team_id===request.id);
+      return {
+        id:request.id,filterValue:request.status,
+        searchText:[request.name,code(request),request.kind,...roster.flatMap(member=>[member.name,member.email])].join(' '),
+        cells:[
+          request.name,code(request),statusText(request.kind),shown(request.created_at,s.timezone),statusText(request.status),
+          <div key={request.id} className="record-row-actions">
+            <RecordDialog title={request.name+' registration'}>{teamDetail(request)}</RecordDialog>
+            <form action={saveAdmin} className="record-row-actions">
+              <input type="hidden" name="action" value="registration"/>
+              <input type="hidden" name="source" value="requests"/>
+              <input type="hidden" name="id" value={request.id}/>
+              <input type="hidden" name="expected_status" value={request.status}/>
+              {request.status!=='approved'&&<PendingButton name="status" value="approved">Accept</PendingButton>}
+              {request.status==='pending'&&<PendingButton className="btn danger" name="status" value="rejected">Reject</PendingButton>}
+              {(request.status==='pending'||request.status==='approved')&&<PendingButton className="btn secondary" name="status" value="cancelled">Cancel</PendingButton>}
+            </form>
+          </div>,
+        ],
+      };
+    })}/>;
+  break;
+}
 case 'teams':body=teamList;break;
-case 'problem-statements':body=<><section className="card stack"><div className="row"><div><h2>Problem statement controls</h2><p>Publish statements for participants to view, then enable selection when ready.</p></div>{statusText(s.selection_open?'Selection enabled':'View only')}</div><div className="row" style={{justifyContent:'flex-start'}}><form action={saveAdmin}><input type="hidden" name="action" value="problem_publish_all"/><PendingButton disabled={!problems.some(p=>!p.published)}>Publish problem statements</PendingButton></form><form action={saveAdmin}><input type="hidden" name="action" value="problem_selection_gate"/><input type="hidden" name="enabled" value={String(!s.selection_open)}/><PendingButton className={s.selection_open?'btn secondary':'btn'}>{s.selection_open?'Disable selection':'Enable selection'}</PendingButton></form></div><p className="muted">{problems.filter(p=>p.published).length} of {problems.length} problem statements published.</p></section><details className="card" open><summary>Create problem statement</summary>{problemForm()}</details><div className="problem-grid">{problems.map(p=><article className="card problem-card" key={p.id}><div className="problem-card-head"><h2>{p.title}</h2><p className="card-meta">{p.category}{p.category?' · ':''}{p.published?'Published':'Draft'}</p></div><p className="card-description">{p.description}</p><div className="problem-capacity"><div className="row"><span>Team capacity</span><strong>{occupation(p.id)} / {p.capacity}</strong></div><div className="progress"><div style={{width:`${Math.min(100,occupation(p.id)/Math.max(1,p.capacity)*100)}%`}}/></div></div>{!p.published&&<form className="card-actions" action={saveAdmin}><input type="hidden" name="action" value="problem_publication"/><input type="hidden" name="id" value={p.id}/><input type="hidden" name="published" value="true"/><PendingButton>Publish problem statement</PendingButton></form>}<details><summary>Edit details</summary>{problemForm(p)}</details><details><summary>Selected teams</summary><p>{selections.filter(x=>x.problem_id===p.id).map(x=>teamName(x.team_id)).join(', ')||'None'}</p></details></article>)}</div></>;break;
-case 'rounds':body=<><details className="card" open><summary>Create round</summary>{roundForm()}</details>{rounds.sort((a,b)=>a.position-b.position).map(r=><section className="card stack" key={r.id}><div className="row"><h2>{r.name}</h2>{statusText(r.completed?'completed':r.evaluation_open?'evaluating':r.submissions_open?'active':r.published?'published':'draft')}</div><p>{r.instructions} · {shown(r.deadline,s.timezone)} · {r.max_marks} marks</p><section className="switch-section"><h3>Round controls</h3><div className="fields">{roundControls.map(([field,label])=><InstantToggle key={field} group="round" id={r.id} field={field} label={label} value={Boolean(r[field])}/>)}</div></section><details><summary>Edit round details</summary>{roundForm(r)}</details><details><summary>Assign judges</summary><AdminForm action="assignment" button="Assign judge"><input type="hidden" name="round_id" value={r.id}/><Select label="Judge" name="judge_id" options={opts(judges)}/></AdminForm>{assignments.filter(a=>a.round_id===r.id).map(a=><form action={saveAdmin} className="row" key={a.judge_id}><input type="hidden" name="action" value="remove_assignment"/><input type="hidden" name="round_id" value={r.id}/><input type="hidden" name="judge_id" value={a.judge_id}/><span>{judges.find(j=>j.id===a.judge_id)?.name}</span><button className="btn secondary">Remove</button></form>)}</details><details><summary>Eligible teams</summary><AdminForm action="eligibility" button="Add eligibility"><input type="hidden" name="round_id" value={r.id}/><Select label="Team" name="team_id" options={[["all","All approved teams"],...opts(teams.filter(t=>t.status==='approved'))]}/></AdminForm>{eligible.filter(a=>a.round_id===r.id).map(a=><form className="row" action={saveAdmin} key={a.team_id}><input type="hidden" name="action" value="remove_eligibility"/><input type="hidden" name="round_id" value={r.id}/><input type="hidden" name="team_id" value={a.team_id}/><span>{teamName(a.team_id)}</span><button className="btn secondary">Remove</button></form>)}</details></section>)}</>;break;
-case 'judges':body=<RecordsTable label="Judges" columns={['Name','Email','Organization','Assigned rounds','Active']}
+case 'problem-statements': {
+  const publishedCount=problems.filter(p=>p.published).length;
+  const hasDrafts=publishedCount<problems.length;
+  const publicationFilter={
+    name:'status',label:'Publication status',value:['published','draft'].includes(q.status)?q.status:'',
+    options:[['','All statuses'],['published','Published'],['draft','Draft']] as [string,string][],
+  };
+  body=<>
+    <section className="card stack">
+      <div className="row">
+        <div><h2>Problem statement controls</h2><p>Publish statements for participants to view, then enable selection when ready.</p></div>
+        <RecordDialog key={q.add?q.error:q.added||'add-problem'} title="Add problem statement" action="Add problem statement" primary initialOpen={q.add==='1'}>
+          <section className="record-detail stack">
+            <h2>Add problem statement</h2>
+            {q.add==='1'&&q.error&&<p className="error" role="alert">{q.error}</p>}
+            {problemForm()}
+          </section>
+        </RecordDialog>
+      </div>
+      <div className="row" style={{justifyContent:'flex-start'}}>
+        {(hasDrafts||problems.length===0)&&<form key="publish" action={saveAdmin}>
+          <input type="hidden" name="action" value="problem_publish_all"/>
+          <PendingButton disabled={!hasDrafts}>Publish problem statements</PendingButton>
+        </form>}
+        {publishedCount>0&&<form key="unpublish" action={saveAdmin}>
+          <input type="hidden" name="action" value="problem_unpublish_all"/>
+          <PendingButton className="btn secondary">Unpublish problem statements</PendingButton>
+        </form>}
+        <form action={saveAdmin}>
+          <input type="hidden" name="action" value="problem_selection_gate"/>
+          <input type="hidden" name="enabled" value={String(!s.selection_open)}/>
+          <PendingButton className={s.selection_open?'btn secondary':'btn'}>{s.selection_open?'Disable selection':'Enable selection'}</PendingButton>
+        </form>
+      </div>
+      <p className="muted" aria-live="polite">{publishedCount} of {problems.length} problem statements published. {publishedCount===0?'Hidden from participants.':s.selection_open?'Selection enabled.':'View only.'}</p>
+    </section>
+    <RecordsTable label="Problem statements" columns={['Problem statement','Category','Team capacity','Status','Actions']}
+      href={moduleHref} search={{value:searchValue,placeholder:'Search by problem or category…'}}
+      filter={publicationFilter} emptyMessage="No problem statements yet."
+      records={problems.map(problem=>{
+        const status=problem.published?'published':'draft';
+        return {
+          id:problem.id,filterValue:status,searchText:[problem.title,problem.category].join(' '),
+          cells:[problem.title,problem.category||'—',occupation(problem.id)+' / '+problem.capacity,statusText(status),
+            <div className="record-row-actions" key={problem.id}>
+              <RecordDialog title={problem.title}>
+                <section className="record-detail stack">
+                  <h2>{problem.title}</h2>
+                  <p className="muted">{problem.category} · {status} · {occupation(problem.id)} / {problem.capacity} teams</p>
+                  {problemForm(problem)}
+                  <div className="stack">
+                    <h3>Selected teams</h3>
+                    <p>{selections.filter(selection=>selection.problem_id===problem.id).map(selection=>teamName(selection.team_id)).join(', ')||'None'}</p>
+                  </div>
+                  {!problem.published&&<form action={saveAdmin}>
+                    <input type="hidden" name="action" value="problem_publication"/>
+                    <input type="hidden" name="id" value={problem.id}/>
+                    <input type="hidden" name="published" value="true"/>
+                    <PendingButton>Publish problem statement</PendingButton>
+                  </form>}
+                </section>
+              </RecordDialog>
+              <DeleteRecord kind="problem" id={problem.id} name={problem.title}/>
+            </div>,
+          ],
+        };
+      })}/>
+  </>;
+  break;
+}
+case 'rounds': {
+  const states=['draft','published','active','evaluating','completed'];
+  const filter={
+    name:'status',label:'Round status',value:states.includes(q.status)?q.status:'',
+    options:[['','All statuses'],...states.map(state=>[state,state[0].toUpperCase()+state.slice(1)])] as [string,string][],
+  };
+  body=<RecordsTable label="Rounds" columns={['Round','Order','Deadline','Max marks','Status','Actions']}
+    href={moduleHref} search={{value:searchValue,placeholder:'Search by round name…'}} filter={filter}
+    emptyMessage="No rounds yet."
+    actions={<RecordDialog key={q.add?q.error:q.added||'add-round'} title="Add round" action="Add round" primary initialOpen={q.add==='1'}>
+      <section className="record-detail stack">
+        <h2>Add round</h2>
+        {q.add==='1'&&q.error&&<p className="error" role="alert">{q.error}</p>}
+        {roundForm()}
+      </section>
+    </RecordDialog>}
+    records={rounds.slice().sort((a,b)=>a.position-b.position).map(round=>{
+      const status=round.completed?'completed':round.evaluation_open?'evaluating':round.submissions_open?'active':round.published?'published':'draft';
+      return {
+        id:round.id,filterValue:status,searchText:round.name,
+        cells:[round.name,round.position,shown(round.deadline,s.timezone),round.max_marks,statusText(status),
+          <div className="record-row-actions" key={round.id}>
+            <RecordDialog title={round.name}>
+              <section className="record-detail stack">
+                <h2>{round.name}</h2>
+                <section className="switch-section">
+                  <h3>Round controls</h3>
+                  <div className="fields">{roundControls.map(([field,label])=><InstantToggle key={field} group="round" id={round.id} field={field} label={label} value={Boolean(round[field])}/>)}</div>
+                </section>
+                <details><summary>Edit round details</summary>{roundForm(round)}</details>
+                <details>
+                  <summary>Assign judges</summary>
+                  <AdminForm action="assignment" button="Assign judge" disabled={!judges.length}>
+                    <input type="hidden" name="round_id" value={round.id}/>
+                    <Select label="Judge" name="judge_id" options={opts(judges)}/>
+                  </AdminForm>
+                  {assignments.filter(assignment=>assignment.round_id===round.id).map(assignment=><form action={saveAdmin} className="row" key={assignment.judge_id}>
+                    <input type="hidden" name="action" value="remove_assignment"/>
+                    <input type="hidden" name="round_id" value={round.id}/>
+                    <input type="hidden" name="judge_id" value={assignment.judge_id}/>
+                    <span>{judges.find(judge=>judge.id===assignment.judge_id)?.name}</span>
+                    <PendingButton className="btn secondary">Remove</PendingButton>
+                  </form>)}
+                </details>
+                <details>
+                  <summary>Eligible teams</summary>
+                  <AdminForm action="eligibility" button="Add eligibility">
+                    <input type="hidden" name="round_id" value={round.id}/>
+                    <Select label="Team" name="team_id" options={[['all','All approved teams'],...opts(teams.filter(team=>team.status==='approved'))]}/>
+                  </AdminForm>
+                  {eligible.filter(entry=>entry.round_id===round.id).map(entry=><form action={saveAdmin} className="row" key={entry.team_id}>
+                    <input type="hidden" name="action" value="remove_eligibility"/>
+                    <input type="hidden" name="round_id" value={round.id}/>
+                    <input type="hidden" name="team_id" value={entry.team_id}/>
+                    <span>{teamName(entry.team_id)}</span>
+                    <PendingButton className="btn secondary">Remove</PendingButton>
+                  </form>)}
+                </details>
+              </section>
+            </RecordDialog>
+            <DeleteRecord kind="round" id={round.id} name={round.name}/>
+          </div>,
+        ],
+      };
+    })}/>;
+  break;
+}
+case 'judges':body=<RecordsTable label="Judges" columns={['Name','Email','Organization','Assigned rounds','Active','Actions']}
   href={moduleHref} search={{value:searchValue,placeholder:'Search by judge, email or organization…'}} emptyMessage="No judges yet."
   actions={<RecordDialog key={q.error||q.added||'add-judge'} title="Add judge" action="Add judge" primary initialOpen={Boolean(q.error)}>
     <section className="record-detail stack">
@@ -105,7 +287,8 @@ case 'judges':body=<RecordsTable label="Judges" columns={['Name','Email','Organi
   records={judges.map(j=>({
     id:j.id,searchText:[j.name,j.email,j.organization,j.designation].join(' '),
     cells:[j.name,j.email,j.organization||'—',assignments.filter(a=>a.judge_id===j.id).length,
-      <InstantToggle key={j.id} group="judge" id={j.id} field="active" label={j.active?'Active':'Inactive'} value={Boolean(j.active)}/>],
+      <InstantToggle key={j.id} group="judge" id={j.id} field="active" label={j.active?'Active':'Inactive'} value={Boolean(j.active)}/>,
+      <DeleteRecord key={'delete-'+j.id} kind="judge" id={j.id} name={j.name}/>],
   }))}/>;break;
 case 'submissions':body=<RecordsTable label="Submissions"
   columns={['Project','Team','Round','Status','Updated','Actions']}
@@ -165,7 +348,7 @@ case 'submissions':body=<RecordsTable label="My submissions"
   })}/>;break;
 case 'leaderboard':body=<>{pubs.filter(p=>p.published).map(p=><section className="stack" key={p.id}><div className="row"><h2>{p.scope==='overall'?'Overall rankings':roundName(p.scope)}</h2><span className="muted">Published {shown(p.published_at,s.timezone)}</span></div><Table headers={['Rank','Team','Score']} rows={(p.entries as Row[]).map(r=>[r.rank,r.name,r.score])}/></section>)}{!pubs.length&&empty('Leaderboard has not been published yet. Please check back later.')}</>;break;
 case 'announcements':body=announcementsView;break;
-case 'profile':body=<section className="card stack"><h2>{profile.name}</h2><p>{profile.email} · {profile.phone}</p><Link className="btn secondary" href="/reset-password">Change password</Link></section>;break;}
+}
 else switch(section){case 'dashboard':body=<><Metrics items={[["Assigned rounds",rounds.length],['Assigned teams',teams.length],['Completed evaluations',evaluations.filter(e=>e.submitted).length],['Pending evaluations',Math.max(0,eligible.length-evaluations.filter(e=>e.submitted).length)]]}/><Link className="btn" href="/judge/evaluations">Open evaluations</Link></>;break;
 case 'rounds':body=<div className="grid">{rounds.map(r=><section className="card stack" key={r.id}><h2>{r.name}</h2><p>{r.instructions}</p><p>{r.max_marks} marks · {shown(r.deadline,s.timezone)}</p>{statusText(r.evaluation_open?'evaluating':'closed')}<Link className="btn secondary" href={'/judge/evaluations?round='+r.id}>View evaluation</Link></section>)}{!rounds.length&&empty('No rounds assigned.')}</div>;break;
 case 'teams':body=teamList;break;
@@ -204,5 +387,5 @@ case 'submissions':case 'evaluations': {
 }
 case 'announcements':body=announcementsView;break;
 case 'history':body=<Table headers={['Team','Round','Marks','Status','Remarks']} rows={evaluations.map(e=>[teamName(e.team_id),roundName(e.round_id),e.marks,statusText(e.submitted?'submitted':'draft'),e.remarks])}/>;break;
-case 'profile':body=<section className="card stack"><h2>{profile.name}</h2><p>{profile.email} · {profile.organization}</p><Link className="btn secondary" href="/reset-password">Change password</Link></section>;break;}
-return <>{q.error&&!(role==='admin'&&section==='judges')&&<p className="error" role="alert">{q.error}</p>}{body}</>}
+}
+return <>{q.error&&q.add!=='1'&&!(role==='admin'&&section==='judges')&&<p className="error" role="alert">{q.error}</p>}{body}</>}

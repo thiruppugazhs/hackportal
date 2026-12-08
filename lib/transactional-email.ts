@@ -2,6 +2,7 @@ type TransactionalEmail = {
   email: string;
   subject: string;
   textContent: string;
+  htmlContent?: string;
   tag?: string;
   idempotencyKey?: string;
 };
@@ -24,6 +25,7 @@ export async function sendTransactionalEmail(message: TransactionalEmail): Promi
         to: [{email: message.email}],
         subject: message.subject,
         textContent: message.textContent,
+        htmlContent: message.htmlContent,
         tags: message.tag ? [message.tag] : undefined,
         headers: message.idempotencyKey ? {IdempotencyKey: message.idempotencyKey} : undefined,
       }),

@@ -1,5 +1,6 @@
 import {adminClient} from '@/lib/supabase';
 import {sendTransactionalEmail} from '@/lib/transactional-email';
+import {renderEmail} from '@/lib/email-template';
 
 // Called by the admin-only save action after the registration update commits.
 export async function deliverRegistrationConfirmation(teamId: string): Promise<void> {
@@ -43,6 +44,14 @@ export async function deliverRegistrationConfirmation(teamId: string): Promise<v
         'Sign in to Hackportal to check your dashboard for event details and next steps.',
         `See you at ${event}!\nThe event organizing team`,
       ].join('\n\n'),
+      htmlContent:renderEmail({
+        title:'Registration confirmed',
+        intro:`Hi ${owner.name},\n\nCongratulations! Your registration for ${event} is confirmed.`+
+          (team.kind==='team'?`\nTeam: ${team.name}`:''),
+        label:'Registration ID',
+        value:registrationId,
+        footer:'Sign in to Hackportal for event details and next steps.\nThe event organizing team',
+      }),
       tag: 'registration-confirmation',
       idempotencyKey: delivery.approval_id,
     });

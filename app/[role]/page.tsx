@@ -6,7 +6,7 @@ import PasswordInput from '@/components/password-input';
 import {SignupForm} from '@/components/otp-forms';
 import PendingButton from '@/components/pending-button';
 import {Zap,ShieldCheck,ArrowLeft,Users,FileText,Trophy} from 'lucide-react';
-const authCopy:Record<string,[string,string]>={login:['Welcome back','Sign in to your hackathon workspace.'],signup:['Create your account','Start your hackathon journey with email verification.'],'forgot-password':['Reset your password','Enter your email address to recover your account.'],'reset-password':['Set a new password','Choose a secure password for your account.']};
+const authCopy:Record<string,[string,string]>={login:['Welcome back','Sign in to your hackathon workspace.'],signup:['Create your account','Create an account to join the hackathon.'],'forgot-password':['Reset your password','Enter your email address to recover your account.'],'reset-password':['Set a new password','Choose a secure password for your account.']};
 function Brand(){return <Link className="brand" href="/"><span className="logo"><Zap size={22}/></span><span className="brand-name">Hackportal<small className="brand-caption">Hackathon management</small></span></Link>}
 export default async function Page({params,searchParams}:{params:Promise<{role:string}>,searchParams:Promise<Record<string,string>>}){
  const {role:p}=await params;const q=await searchParams;
