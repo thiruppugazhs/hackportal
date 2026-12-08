@@ -2,18 +2,12 @@
 
 import {Crown,Sparkles} from 'lucide-react';
 
-export type PodiumRoundScore = {
-  label: string;
-  score: number | null;
-};
-
 export type PodiumEntry = {
   id: string;
   name: string;
   code?: string;
   rank: number;
   total: number;
-  rounds: PodiumRoundScore[];
 };
 
 type LeaderboardPodiumProps = {
@@ -36,15 +30,15 @@ function initialsOf(name: string): string {
 }
 
 const SLOTS = [
-  {index: 1, place: 2, tier: 'silver', label: '2nd'},
-  {index: 0, place: 1, tier: 'gold', label: '1st'},
-  {index: 2, place: 3, tier: 'bronze', label: '3rd'},
+  {index: 1, place: 2, tier: 'silver'},
+  {index: 0, place: 1, tier: 'gold'},
+  {index: 2, place: 3, tier: 'bronze'},
 ] as const;
 
 export default function LeaderboardPodium({
   entries,
-  title = 'Top Performers',
-  subtitle = 'Leading teams across all evaluated rounds',
+  title = 'Top Three',
+  subtitle = 'Leading teams on the leaderboard',
   interactive = false,
   onSelectTeam,
 }: LeaderboardPodiumProps) {
@@ -77,7 +71,9 @@ export default function LeaderboardPodium({
                 <div className="podium-pedestal">
                   <div className="podium-pedestal-top" />
                   <div className="podium-pedestal-body">
-                    <span className="podium-medal">{place}</span>
+                    <span className="podium-medal">
+                      <span className="podium-medal-ring">{place}</span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -86,7 +82,6 @@ export default function LeaderboardPodium({
 
           const clickable = Boolean(interactive && onSelectTeam);
           const displayRank = entry.rank ?? place;
-          const scoredRounds = entry.rounds.filter((r) => r.score !== null);
 
           const content = (
             <>
@@ -123,11 +118,6 @@ export default function LeaderboardPodium({
                   <strong>{entry.total}</strong>
                   <small>pts</small>
                 </span>
-                {scoredRounds.length > 0 && (
-                  <span className="podium-round-breakdown">
-                    {scoredRounds.map((r) => `${r.label}: ${r.score}`).join(' · ')}
-                  </span>
-                )}
               </div>
 
               <div className="podium-pedestal">
@@ -149,7 +139,7 @@ export default function LeaderboardPodium({
                 type="button"
                 className={`podium-column podium-column-${tier} is-interactive`}
                 onClick={() => onSelectTeam?.(entry.id)}
-                aria-label={`Rank ${displayRank}, ${entry.name}, total ${entry.total}. Click to edit scores.`}
+                aria-label={`Rank ${displayRank}, ${entry.name}${entry.code ? ', ' + entry.code : ''}, ${entry.total} points. Click to edit scores.`}
               >
                 {content}
               </button>
@@ -160,7 +150,7 @@ export default function LeaderboardPodium({
             <article
               key={entry.id}
               className={`podium-column podium-column-${tier}`}
-              aria-label={`Rank ${displayRank}, ${entry.name}, total ${entry.total}`}
+              aria-label={`Rank ${displayRank}, ${entry.name}${entry.code ? ', ' + entry.code : ''}, ${entry.total} points`}
             >
               {content}
             </article>

@@ -7,6 +7,7 @@ import {EyeOff,Globe,RotateCcw,Search,X} from 'lucide-react';
 import {saveTeamLeaderboardScores,toggleLeaderboardPublication} from '@/app/actions';
 import {EmptyState} from './ui';
 import LeaderboardPodium,{type PodiumEntry} from './leaderboard-podium';
+import LeaderboardScoreboard,{type ScoreboardRow} from './leaderboard-scoreboard';
 
 export type LeaderboardRoundColumn = {
   id: string;
@@ -256,7 +257,6 @@ export default function AdminLeaderboard({
     () => (isSearching ? [] : teams.filter((t) => t.rank !== null && t.total !== null).slice(0, 3)),
     [isSearching, teams],
   );
-  const podiumIds = useMemo(() => new Set(podiumTeams.map((t) => t.id)), [podiumTeams]);
   const podiumEntries: PodiumEntry[] = useMemo(
     () =>
       podiumTeams.map((team) => ({
@@ -265,19 +265,26 @@ export default function AdminLeaderboard({
         code: team.code,
         rank: team.rank ?? 1,
         total: team.total ?? 0,
-        rounds: rounds.map((round) => {
+      })),
+    [podiumTeams],
+  );
+  const scoreboardRows: ScoreboardRow[] = useMemo(
+    () =>
+      filteredTeams.map((team) => ({
+        id: team.id,
+        rank: team.rank,
+        name: team.name,
+        code: team.code,
+        scores: rounds.map((round) => {
           const cell = team.rounds[round.id];
           return {
-            label: round.name,
-            score: cell?.complete ? cell.score : null,
+            value: cell?.complete ? cell.score : null,
+            overridden: cell?.overridden,
           };
         }),
+        total: team.total,
       })),
-    [podiumTeams, rounds],
-  );
-  const tableTeams = useMemo(
-    () => (isSearching ? filteredTeams : filteredTeams.filter((t) => !podiumIds.has(t.id))),
-    [filteredTeams, isSearching, podiumIds],
+    [filteredTeams, rounds],
   );
 
   return (
@@ -345,8 +352,8 @@ export default function AdminLeaderboard({
         {podiumEntries.length > 0 && (
           <LeaderboardPodium
             entries={podiumEntries}
-            title="Top Three Champions"
-            subtitle="Click any team on the podium or in the standings below to view and edit round scores."
+            title="Top Three"
+            subtitle="Click any team on the podium or in the list below to edit round scores."
             interactive
             onSelectTeam={(teamId) => {
               const target = teams.find((t) => t.id === teamId);
@@ -355,89 +362,15 @@ export default function AdminLeaderboard({
           />
         )}
 
-        {(tableTeams.length > 0 || podiumEntries.length === 0) && (
-          <section className="records-panel" aria-label="Leaderboard standings">
-            {podiumEntries.length > 0 && !isSearching && (
-              <div className="leaderboard-list-heading">
-                <h3>Standings</h3>
-                <span className="muted">Positions 4 and below</span>
-              </div>
-            )}
-            <div className="records-scroll" tabIndex={0} role="region" aria-label="Leaderboard table">
-              <table aria-label="Leaderboard">
-                <thead>
-                  <tr>
-                    <th scope="col">Rank</th>
-                    <th scope="col">Team</th>
-                    {rounds.map((round) => (
-                      <th key={round.id} scope="col">{round.name}</th>
-                    ))}
-                    <th scope="col">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tableTeams.length ? tableTeams.map((team) => (
-                    <tr
-                      key={team.id}
-                      className="leaderboard-row"
-                      onClick={() => openTeamDialog(team)}
-                    >
-                      <td className="leaderboard-rank">
-                        {team.rank !== null ? (
-                          <span className="leaderboard-rank-chip">{team.rank}</span>
-                        ) : '—'}
-                      </td>
-                      <th scope="row">
-                        <button
-                          type="button"
-                          className="leaderboard-team-trigger"
-                          aria-haspopup="dialog"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openTeamDialog(team);
-                          }}
-                        >
-                          <span className="leaderboard-team-name">{team.name}</span>
-                          <span className="leaderboard-team-code">{team.code}</span>
-                        </button>
-                      </th>
-                      {rounds.map((round) => {
-                        const cell = team.rounds[round.id];
-                        const value = cell?.complete ? cell.score : null;
-                        return (
-                          <td key={round.id} className="leaderboard-score-cell">
-                            {value !== null && value !== undefined ? (
-                              <span
-                                className="leaderboard-score-value"
-                                title={cell?.overridden ? 'Edited by organizer' : undefined}
-                              >
-                                {value}
-                                {cell?.overridden && (
-                                  <span className="leaderboard-edited-dot" aria-label="Edited" />
-                                )}
-                              </span>
-                            ) : '—'}
-                          </td>
-                        );
-                      })}
-                      <td className="leaderboard-total-cell">
-                        <strong>{team.total !== null && team.total !== undefined ? team.total : '—'}</strong>
-                      </td>
-                    </tr>
-                  )) : (
-                    <tr>
-                      <td colSpan={rounds.length + 3}>
-                        <EmptyState>
-                          {isSearching ? 'No matching teams.' : 'No approved teams yet.'}
-                        </EmptyState>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+        <LeaderboardScoreboard
+          roundNames={rounds.map((round) => round.name)}
+          rows={scoreboardRows}
+          emptyMessage={isSearching ? 'No matching teams.' : 'No approved teams yet.'}
+          onSelectTeam={(teamId) => {
+            const target = teams.find((t) => t.id === teamId);
+            if (target) openTeamDialog(target);
+          }}
+        />
       </div>
 
       <dialog
