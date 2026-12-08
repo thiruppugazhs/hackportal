@@ -136,7 +136,7 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 .records-panel tbody td:last-child{max-width:330px}
 .records-panel tbody tr:last-child th,.records-panel tbody tr:last-child td{border-bottom:0}
 .records-panel tbody tr:hover{background:#fffdf5}
-.records-panel tbody .status-text{color:#54574e}
+.records-panel tbody .status-text{color:#54574e;white-space:nowrap}
 .records-action{display:inline-flex;align-items:center;gap:6px;padding:6px 0;border:0;background:transparent;color:#745000;font-size:13px;font-weight:650;white-space:nowrap}
 .records-action:hover{text-decoration:underline;text-underline-offset:3px}
 .record-row-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
