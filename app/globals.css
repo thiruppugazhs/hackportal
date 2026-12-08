@@ -302,15 +302,19 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 /* Animated championship podium & yellow slanted-ribbon scoreboard */
 .leaderboard-header-panel .records-toolbar{border-bottom:0}
 .leaderboard-publish-options{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;padding:12px 18px 16px;border-top:1px solid #edf0f6;background:#fafbfd}
-.leaderboard-publish-label{font-size:12px;font-weight:700;color:#627089;letter-spacing:.03em;text-transform:uppercase;flex-shrink:0}
+.leaderboard-publish-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#627089;letter-spacing:.03em;text-transform:uppercase;flex-shrink:0}
 .leaderboard-preset-list{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:1;min-width:0}
 .leaderboard-preset-btn{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 13px;border-radius:9px;border:1px solid #dce2ed;background:#fff;color:#334155;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
 .leaderboard-preset-btn:hover:not(:disabled){background:#fffaf0;border-color:#e6c55c;color:#745000}
 .leaderboard-preset-btn.is-active{background:#ffc107;border-color:#e0a800;color:#231700;font-weight:700;box-shadow:0 3px 10px rgba(212,154,0,.22)}
+.leaderboard-reveal-btn.reveal-tier-bronze.is-active{background:#f59e0b;border-color:#d97706;color:#231200}
+.leaderboard-reveal-btn.reveal-tier-silver.is-active{background:#cbd5e1;border-color:#94a3b8;color:#0f172a;box-shadow:0 3px 10px rgba(100,116,139,.2)}
+.leaderboard-reveal-btn.reveal-tier-gold.is-active{background:#ffc107;border-color:#d99a00;color:#231700;box-shadow:0 3px 12px rgba(212,154,0,.3)}
+.leaderboard-hide-podium-btn{margin-left:auto;font-size:12px}
 .leaderboard-total-btn{margin-left:auto;border-style:dashed}
 .leaderboard-total-btn.is-active{border-style:solid;background:#1e293b;border-color:#0f172a;color:#ffd54f;box-shadow:0 3px 10px rgba(15,23,42,.18)}
 .leaderboard-preset-btn:disabled{opacity:.6;cursor:wait}
-@media(max-width:720px){.leaderboard-publish-options{padding:12px 14px 14px}.leaderboard-total-btn{margin-left:0}}
+@media(max-width:720px){.leaderboard-publish-options{padding:12px 14px 14px}.leaderboard-total-btn,.leaderboard-hide-podium-btn{margin-left:0}}
 
 .podium-stage{position:relative;overflow:hidden;border-radius:20px;padding:34px 24px 28px;background:radial-gradient(ellipse 75% 60% at 50% 8%,rgba(255,193,7,.2) 0%,transparent 65%),linear-gradient(180deg,#0f1629 0%,#141d35 58%,#0d1324 100%);border:1px solid #263352;box-shadow:0 20px 50px rgba(15,23,42,.22);color:#f8fafc}
 .podium-backdrop{position:absolute;inset:0;pointer-events:none;overflow:hidden}
@@ -350,6 +354,15 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 .podium-column.is-interactive:hover{transform:translateY(-6px)}
 .podium-column.is-interactive:focus-visible{outline:3px solid #ffc107;outline-offset:6px;border-radius:14px}
 .podium-column.is-vacant{opacity:.24!important;animation:none}
+.podium-column.is-mystery{opacity:1;animation:none}
+.podium-column.is-mystery .podium-pedestal{opacity:.58}
+.podium-mystery-crest{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;border:2px dashed rgba(255,213,79,.45);background:rgba(15,23,42,.55);color:#ffd54f;font-size:30px;font-weight:800;box-shadow:0 0 24px rgba(255,193,7,.16)}
+.podium-column-gold .podium-mystery-crest{width:88px;height:88px;font-size:34px}
+.podium-column-silver .podium-mystery-crest{border-color:rgba(203,213,225,.42);color:#cbd5e1;box-shadow:0 0 18px rgba(148,163,184,.14)}
+.podium-column-bronze .podium-mystery-crest{border-color:rgba(251,146,60,.45);color:#fdba74;box-shadow:0 0 18px rgba(217,119,6,.16)}
+.podium-mystery-title{color:rgba(248,250,252,.82)}
+.podium-reveal-status{position:relative;z-index:1;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:rgba(255,255,255,.55)}
+.podium-reveal-status.is-live{color:#86efac}
 
 .podium-crest-wrap{position:relative;display:grid;place-items:center;gap:4px}
 .podium-crown{color:#ffd54f;filter:drop-shadow(0 4px 10px rgba(255,193,7,.55));animation:crownFloat 3.2s ease-in-out infinite;margin-bottom:-2px}

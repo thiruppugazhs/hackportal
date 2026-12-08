@@ -291,6 +291,8 @@ const leaderboardPublishConfigSchema=z.object({
   mode:z.enum(['all','custom']).default('all'),
   roundIds:z.array(z.string().uuid()).default([]),
   includeTotal:z.boolean().default(true),
+  publishScoreboard:z.boolean().default(true),
+  revealedPlaces:z.array(z.union([z.literal(1),z.literal(2),z.literal(3)])).default([]),
   label:z.string().max(120).nullable().optional(),
 });
 
@@ -329,43 +331,52 @@ async function syncPublishedLeaderboards(client:Awaited<ReturnType<typeof db>>){
 
 export async function toggleLeaderboardPublication(
   publish:boolean,
-  config?:{mode?:'all'|'custom';roundIds?:string[];includeTotal?:boolean;label?:string|null},
+  config?:{
+    mode?:'all'|'custom';
+    roundIds?:string[];
+    includeTotal?:boolean;
+    publishScoreboard?:boolean;
+    revealedPlaces?:(1|2|3)[];
+    label?:string|null;
+  },
 ){
   const {client,user}=await authorize('admin');
-  const nextPublished=z.boolean().parse(publish);
-  if(nextPublished){
-    const parsedConfig=leaderboardPublishConfigSchema.safeParse(config??{});
-    if(!parsedConfig.success) return {ok:false as const,error:'Select valid leaderboard display options.'};
-    const data=await loadLeaderboardData(client);
-    const payload=buildPublishedLeaderboard(
-      data.teams,data.rounds,data.eligible,data.assignments,data.evaluations,data.overrides,
-      parsedConfig.data,
-    );
-    const now=new Date().toISOString();
-    const result=await client.from('leaderboard_publications').upsert(
-      {scope:'overall',entries:payload,published:true,published_at:now},
-      {onConflict:'scope'}
-    );
-    if(result.error) return {ok:false as const,error:'Could not publish the leaderboard. Try again.'};
-    await client.from('leaderboard_publications').update({published:false}).neq('scope','overall').eq('published',true);
-    await recordActivity(user.id,'publish',{target:payload.label||'overall'});
-    revalidatePath('/admin/leaderboard');
-    revalidatePath('/participant/leaderboard');
-    revalidatePath('/admin/dashboard');
-    return {
-      ok:true as const,
-      published:true,
-      config:{mode:payload.mode,roundIds:payload.roundIds,includeTotal:payload.includeTotal,label:payload.label},
-    };
-  }else{
-    const result=await client.from('leaderboard_publications').update({published:false}).eq('published',true);
-    if(result.error) return {ok:false as const,error:'Could not unpublish the leaderboard. Try again.'};
-    await recordActivity(user.id,'unpublish',{target:'overall'});
-    revalidatePath('/admin/leaderboard');
-    revalidatePath('/participant/leaderboard');
-    revalidatePath('/admin/dashboard');
-    return {ok:true as const,published:false};
-  }
+  const parsedConfig=leaderboardPublishConfigSchema.safeParse({
+    publishScoreboard:publish,
+    revealedPlaces:publish?[1,2,3]:[],
+    ...(config??{}),
+  });
+  if(!parsedConfig.success) return {ok:false as const,error:'Select valid leaderboard display options.'};
+  const cfg=parsedConfig.data;
+  const anyPublished=Boolean(cfg.publishScoreboard||cfg.revealedPlaces.length>0);
+  const data=await loadLeaderboardData(client);
+  const payload=buildPublishedLeaderboard(
+    data.teams,data.rounds,data.eligible,data.assignments,data.evaluations,data.overrides,
+    cfg,
+  );
+  const now=new Date().toISOString();
+  const result=await client.from('leaderboard_publications').upsert(
+    {scope:'overall',entries:payload,published:anyPublished,published_at:now},
+    {onConflict:'scope'}
+  );
+  if(result.error) return {ok:false as const,error:'Could not update leaderboard publication. Try again.'};
+  await client.from('leaderboard_publications').update({published:false}).neq('scope','overall').eq('published',true);
+  await recordActivity(user.id,anyPublished?'publish':'unpublish',{target:payload.label||'overall'});
+  revalidatePath('/admin/leaderboard');
+  revalidatePath('/participant/leaderboard');
+  revalidatePath('/admin/dashboard');
+  return {
+    ok:true as const,
+    published:anyPublished,
+    config:{
+      mode:payload.mode,
+      roundIds:payload.roundIds,
+      includeTotal:payload.includeTotal,
+      publishScoreboard:payload.publishScoreboard,
+      revealedPlaces:payload.revealedPlaces,
+      label:payload.label,
+    },
+  };
 }
 
 const scoreUpdateSchema=z.object({

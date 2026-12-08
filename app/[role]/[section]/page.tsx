@@ -504,6 +504,8 @@ case 'leaderboard': {
       mode:savedConfig.mode,
       roundIds:savedConfig.roundIds,
       includeTotal:savedConfig.includeTotal,
+      publishScoreboard:savedConfig.publishScoreboard,
+      revealedPlaces:savedConfig.revealedPlaces,
     }}
   />;
   break;
@@ -554,8 +556,12 @@ case 'submissions':body=<>{participantTeamBanner}{attendanceGateNotice}<RecordsT
   })}/></>;break;
 case 'leaderboard': {
   const publishedBoards=pubs.filter(publication=>publication.published);
-  body=<>{publishedBoards.map(publication=>{
+  const renderedBoards=publishedBoards.flatMap(publication=>{
     const parsed=parsePublishedLeaderboard(publication.entries);
+    const showPodium=publication.scope==='overall'?parsed.revealedPlaces.length>0:parsed.entries.length>0;
+    const showScoreboard=publication.scope==='overall'?parsed.publishScoreboard:true;
+    if(!showPodium&&!showScoreboard) return [];
+
     const entries=parsed.entries as (LeaderboardEntry & {id?:string;number?:number;avatar?:string|null})[];
     const columns=publishedLeaderboardRounds(entries,rounds,parsed.roundIds);
     const orderedColumns=publication.scope==='overall'?orderRounds(columns):[];
@@ -566,17 +572,15 @@ case 'leaderboard': {
     const podiumTitle=publication.scope==='overall'
       ?(parsed.mode==='custom'&&parsed.label?`${parsed.label} Leaders`:'Top Three')
       :`${roundName(publication.scope)} Leaders`;
-    const podiumEntries:PodiumEntry[]=entries
-      .filter(entry=>entry.rank!==null&&entry.score!==null)
-      .slice(0,3)
-      .map((entry,idx)=>({
-        id:entry.id||`${publication.id}-${idx}`,
-        name:entry.name,
-        code:entry.number!==undefined?'HACK-'+String(entry.number).padStart(4,'0'):undefined,
-        avatar:entry.avatar??null,
-        rank:entry.rank??idx+1,
-        total:entry.score??0,
-      }));
+    const podiumEntries:PodiumEntry[]=parsed.podiumEntries.map((entry,idx)=>({
+      slot:entry.slot,
+      id:entry.id||`${publication.id}-podium-${entry.slot}-${idx}`,
+      name:entry.name,
+      code:entry.number!==undefined?'HACK-'+String(entry.number).padStart(4,'0'):undefined,
+      avatar:entry.avatar??null,
+      rank:entry.rank??entry.slot,
+      total:entry.score??0,
+    }));
     const scoreboardRows:ScoreboardRow[]=entries.map((entry,idx)=>{
       const finalized=new Map((entry.scores??[]).filter(sc=>sc.complete).map(sc=>[sc.round_id,sc.score]));
       return {
@@ -589,27 +593,31 @@ case 'leaderboard': {
         total:entry.score,
       };
     });
-    return <section className="stack" key={publication.id}>
+    return [<section className="stack" key={publication.id}>
       <div className="row">
         <h2>{heading}</h2>
         <span className="muted">Published {shown(publication.published_at,s.timezone)}</span>
       </div>
-      {podiumEntries.length>0&&(
+      {showPodium&&(
         <LeaderboardPodium
           entries={podiumEntries}
+          revealedPlaces={publication.scope==='overall'?parsed.revealedPlaces:undefined}
           title={podiumTitle}
           subtitle={`Published ${shown(publication.published_at,s.timezone)}`}
         />
       )}
-      <LeaderboardScoreboard
-        roundNames={orderedColumns.map(col=>col.name)}
-        totalLabel={publication.scope==='overall'?'Total':'Round score'}
-        showTotal={showTotal}
-        rows={scoreboardRows}
-        emptyMessage="No rankings published yet."
-      />
-    </section>;
-  })}{!publishedBoards.length&&empty('Leaderboard has not been published yet.')}</>;
+      {showScoreboard&&(
+        <LeaderboardScoreboard
+          roundNames={orderedColumns.map(col=>col.name)}
+          totalLabel={publication.scope==='overall'?'Total':'Round score'}
+          showTotal={showTotal}
+          rows={scoreboardRows}
+          emptyMessage="No rankings published yet."
+        />
+      )}
+    </section>];
+  });
+  body=<>{renderedBoards}{!renderedBoards.length&&empty('Leaderboard has not been published yet.')}</>;
   break;
 }
 case 'announcements':body=announcementsView;break;

@@ -5,6 +5,7 @@ import {Crown} from 'lucide-react';
 import {getTeamAvatar} from '@/lib/team-avatars.mjs';
 
 export type PodiumEntry = {
+  slot?: 1 | 2 | 3;
   id: string;
   name: string;
   code?: string;
@@ -15,6 +16,8 @@ export type PodiumEntry = {
 
 type LeaderboardPodiumProps = {
   entries: PodiumEntry[];
+  revealedPlaces?: (1 | 2 | 3)[];
+  adminRevealedPlaces?: (1 | 2 | 3)[];
   title?: string;
   subtitle?: string;
   interactive?: boolean;
@@ -22,9 +25,9 @@ type LeaderboardPodiumProps = {
 };
 
 const SLOTS = [
-  {index: 1, place: 2, tier: 'silver'},
-  {index: 0, place: 1, tier: 'gold'},
-  {index: 2, place: 3, tier: 'bronze'},
+  {index: 1, place: 2, tier: 'silver', ordinal: '2nd Place'},
+  {index: 0, place: 1, tier: 'gold', ordinal: '1st Place'},
+  {index: 2, place: 3, tier: 'bronze', ordinal: '3rd Place'},
 ] as const;
 
 type ConfettiSpec = {
@@ -126,12 +129,18 @@ function PopperCone({side}: {side: 'left' | 'right'}) {
 
 export default function LeaderboardPodium({
   entries,
+  revealedPlaces,
+  adminRevealedPlaces,
   title = 'Top Three',
   subtitle = 'Leading teams on the leaderboard',
   interactive = false,
   onSelectTeam,
 }: LeaderboardPodiumProps) {
-  if (!entries.length) return null;
+  const hasExplicitSlots = entries.some((item) => item.slot !== undefined);
+  const showPoppers = !revealedPlaces || revealedPlaces.length > 0;
+  const burstKey = revealedPlaces ? revealedPlaces.join('-') : 'all';
+
+  if (!entries.length && (!revealedPlaces || revealedPlaces.length === 0)) return null;
 
   return (
     <section className="podium-stage" aria-label="Top three leaderboard podium">
@@ -147,12 +156,45 @@ export default function LeaderboardPodium({
         <span className="podium-mote podium-mote-6" />
       </div>
 
-      <PopperCone side="left" />
-      <PopperCone side="right" />
+      {showPoppers && (
+        <>
+          <PopperCone key={`left-${burstKey}`} side="left" />
+          <PopperCone key={`right-${burstKey}`} side="right" />
+        </>
+      )}
 
       <div className="podium-arena">
-        {SLOTS.map(({index, place, tier}) => {
-          const entry = entries[index];
+        {SLOTS.map(({index, place, tier, ordinal}) => {
+          const isLocked = revealedPlaces ? !revealedPlaces.includes(place) : false;
+          if (isLocked) {
+            return (
+              <div
+                key={`mystery-${place}`}
+                className={`podium-column podium-column-${tier} is-mystery`}
+                aria-label={`${ordinal}, to be revealed`}
+              >
+                <div className="podium-crest-wrap">
+                  <div className="podium-mystery-crest" aria-hidden="true">?</div>
+                </div>
+                <div className="podium-team-meta">
+                  <strong className="podium-team-name podium-mystery-title">{ordinal}</strong>
+                  <span className="podium-team-code">To be revealed</span>
+                </div>
+                <div className="podium-pedestal">
+                  <div className="podium-pedestal-top" />
+                  <div className="podium-pedestal-body">
+                    <span className="podium-medal">
+                      <span className="podium-medal-ring">{place}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          const entry = hasExplicitSlots
+            ? entries.find((item) => item.slot === place)
+            : entries[index];
           if (!entry) {
             return (
               <div
@@ -175,6 +217,7 @@ export default function LeaderboardPodium({
           const clickable = Boolean(interactive && onSelectTeam);
           const displayRank = entry.rank ?? place;
           const avatar = getTeamAvatar(entry.avatar);
+          const isLiveToParticipants = adminRevealedPlaces ? adminRevealedPlaces.includes(place) : false;
 
           const content = (
             <>
@@ -209,6 +252,11 @@ export default function LeaderboardPodium({
                   <span className="podium-medal" aria-label={`Rank ${displayRank}`}>
                     <span className="podium-medal-ring">{displayRank}</span>
                   </span>
+                  {adminRevealedPlaces && (
+                    <span className={'podium-reveal-status' + (isLiveToParticipants ? ' is-live' : '')}>
+                      {isLiveToParticipants ? 'Revealed' : 'Hidden'}
+                    </span>
+                  )}
                   {clickable && <span className="podium-edit-hint">Edit scores</span>}
                 </div>
               </div>
@@ -218,7 +266,7 @@ export default function LeaderboardPodium({
           if (clickable) {
             return (
               <button
-                key={entry.id}
+                key={`${place}-${entry.id}`}
                 type="button"
                 className={`podium-column podium-column-${tier} is-interactive`}
                 onClick={() => onSelectTeam?.(entry.id)}
@@ -231,7 +279,7 @@ export default function LeaderboardPodium({
 
           return (
             <article
-              key={entry.id}
+              key={`${place}-${entry.id}`}
               className={`podium-column podium-column-${tier}`}
               aria-label={`Rank ${displayRank}, ${entry.name}${entry.code ? ', ' + entry.code : ''}, ${entry.total} points`}
             >

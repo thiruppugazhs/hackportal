@@ -188,5 +188,51 @@ test('leaderboard publish presets and selective round publishing work with and w
   const legacy=parsePublishedLeaderboard([{rank:1,name:'Alpha',score:215,scores:[]}]);
   assert.equal(legacy.mode,'all');
   assert.equal(legacy.includeTotal,true);
+  assert.equal(legacy.publishScoreboard,true);
+  assert.deepEqual(legacy.revealedPlaces,[1,2,3]);
   assert.equal(legacy.entries.length,1);
+});
+
+test('staged podium reveal hides unrevealed positions and separates common leaderboard publication',()=>{
+  const oneRound=[{id:'r1',name:'Round 1',position:1,published:true}];
+  const threeTeams=[
+    {id:'t1',number:1,name:'Gold Team',status:'approved',avatar:'cat'},
+    {id:'t2',number:2,name:'Silver Team',status:'approved',avatar:'fox'},
+    {id:'t3',number:3,name:'Bronze Team',status:'approved',avatar:'owl'},
+  ];
+  const overrides=[
+    {round_id:'r1',team_id:'t1',marks:98},
+    {round_id:'r1',team_id:'t2',marks:88},
+    {round_id:'r1',team_id:'t3',marks:78},
+  ];
+
+  // Step 1: Reveal Third Position only, common leaderboard unpublished -> zero spoilers for 1st/2nd or full list
+  const thirdOnly=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
+    mode:'all',includeTotal:true,publishScoreboard:false,revealedPlaces:[3],
+  });
+  const parsedThird=parsePublishedLeaderboard(thirdOnly);
+  assert.equal(parsedThird.publishScoreboard,false);
+  assert.deepEqual(parsedThird.revealedPlaces,[3]);
+  assert.deepEqual(parsedThird.entries,[]);
+  assert.deepEqual(parsedThird.podiumEntries.map(p=>({slot:p.slot,name:p.name,score:p.score})),[
+    {slot:3,name:'Bronze Team',score:78},
+  ]);
+
+  // Step 2: Reveal Second Position too -> 2nd and 3rd visible, 1st still hidden
+  const secondAndThird=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
+    mode:'all',includeTotal:true,publishScoreboard:false,revealedPlaces:[2,3],
+  });
+  assert.deepEqual(secondAndThird.podiumEntries.map(p=>({slot:p.slot,name:p.name})),[
+    {slot:2,name:'Silver Team'},
+    {slot:3,name:'Bronze Team'},
+  ]);
+
+  // Step 3: Publish common leaderboard without podium revealed -> entries present, podiumEntries empty
+  const commonOnly=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
+    mode:'all',includeTotal:true,publishScoreboard:true,revealedPlaces:[],
+  });
+  assert.equal(commonOnly.publishScoreboard,true);
+  assert.deepEqual(commonOnly.revealedPlaces,[]);
+  assert.deepEqual(commonOnly.podiumEntries,[]);
+  assert.equal(commonOnly.entries.length,3);
 });
