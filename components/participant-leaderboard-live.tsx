@@ -3,6 +3,7 @@
 import {useCallback,useEffect,useState} from 'react';
 import {createBrowserClient} from '@supabase/ssr';
 import {
+  canTeamViewLeaderboardPart,
   orderRounds,
   parsePublishedLeaderboard,
   publishedLeaderboardRounds,
@@ -29,11 +30,13 @@ export type ParticipantLeaderboardRound = {
 type ParticipantLeaderboardLiveProps = {
   initialPublications: PublishedBoardRow[];
   rounds: ParticipantLeaderboardRound[];
+  viewerTeamId: string | null;
 };
 
 export default function ParticipantLeaderboardLive({
   initialPublications,
   rounds,
+  viewerTeamId,
 }: ParticipantLeaderboardLiveProps) {
   const [publications, setPublications] = useState<PublishedBoardRow[]>(initialPublications);
 
@@ -151,8 +154,14 @@ export default function ParticipantLeaderboardLive({
     .filter((publication) => publication.published)
     .flatMap((publication) => {
       const parsed = parsePublishedLeaderboard(publication.entries);
-      const showPodium = publication.scope === 'overall' ? parsed.podiumEnabled : parsed.entries.length > 0;
-      const showScoreboard = publication.scope === 'overall' ? parsed.publishScoreboard : true;
+      const canSeePodium = publication.scope === 'overall'
+        ? canTeamViewLeaderboardPart(parsed.podiumVisibility, viewerTeamId)
+        : true;
+      const canSeeScoreboard = publication.scope === 'overall'
+        ? canTeamViewLeaderboardPart(parsed.scoreboardVisibility, viewerTeamId)
+        : true;
+      const showPodium = (publication.scope === 'overall' ? parsed.podiumEnabled : parsed.entries.length > 0) && canSeePodium;
+      const showScoreboard = (publication.scope === 'overall' ? parsed.publishScoreboard : true) && canSeeScoreboard;
       if (!showPodium && !showScoreboard) return [];
 
       const entries = parsed.entries as (LeaderboardEntry & {id?: string; number?: number; avatar?: string | null})[];

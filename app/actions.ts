@@ -374,6 +374,11 @@ export async function deleteAdminRecord(kindInput:string,idInput:string){
   return {error:null};
 }
 
+const leaderboardVisibilitySchema=z.object({
+  mode:z.enum(['all','teams']).default('all'),
+  teamIds:z.array(z.string().uuid()).default([]),
+});
+
 const leaderboardPublishConfigSchema=z.object({
   mode:z.enum(['all','custom']).default('all'),
   roundIds:z.array(z.string().uuid()).default([]),
@@ -381,6 +386,8 @@ const leaderboardPublishConfigSchema=z.object({
   publishScoreboard:z.boolean().default(true),
   podiumEnabled:z.boolean().default(false),
   revealedPlaces:z.array(z.union([z.literal(1),z.literal(2),z.literal(3)])).default([]),
+  podiumVisibility:leaderboardVisibilitySchema.default({mode:'all',teamIds:[]}),
+  scoreboardVisibility:leaderboardVisibilitySchema.default({mode:'all',teamIds:[]}),
   label:z.string().max(120).nullable().optional(),
 });
 
@@ -439,6 +446,8 @@ export async function toggleLeaderboardPublication(
     publishScoreboard?:boolean;
     podiumEnabled?:boolean;
     revealedPlaces?:(1|2|3)[];
+    podiumVisibility?:{mode:'all'|'teams';teamIds:string[]};
+    scoreboardVisibility?:{mode:'all'|'teams';teamIds:string[]};
     label?:string|null;
   },
 ){
@@ -447,6 +456,8 @@ export async function toggleLeaderboardPublication(
     publishScoreboard:publish,
     podiumEnabled:false,
     revealedPlaces:[],
+    podiumVisibility:{mode:'all',teamIds:[]},
+    scoreboardVisibility:{mode:'all',teamIds:[]},
     ...(config??{}),
   });
   if(!parsedConfig.success) return {ok:false as const,error:'Select valid leaderboard display options.'};
@@ -486,6 +497,8 @@ export async function toggleLeaderboardPublication(
       publishScoreboard:payload.publishScoreboard,
       podiumEnabled:payload.podiumEnabled,
       revealedPlaces:payload.revealedPlaces,
+      podiumVisibility:payload.podiumVisibility,
+      scoreboardVisibility:payload.scoreboardVisibility,
       label:payload.label,
     },
   };

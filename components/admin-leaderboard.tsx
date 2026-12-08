@@ -3,9 +3,9 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {Check,EyeOff,Globe,RotateCcw,Search,Trophy,X} from 'lucide-react';
+import {Check,Eye,EyeOff,Globe,RotateCcw,Search,Trophy,X} from 'lucide-react';
 import {saveTeamLeaderboardScores,toggleLeaderboardPublication} from '@/app/actions';
-import {leaderboardPublishPresets,rank as rankEntries,type LeaderboardPublishPreset} from '@/lib/ranking.mjs';
+import {leaderboardPublishPresets,rank as rankEntries,type LeaderboardPublishPreset,type LeaderboardVisibility} from '@/lib/ranking.mjs';
 import {EmptyState} from './ui';
 import LeaderboardPodium,{type PodiumEntry} from './leaderboard-podium';
 import LeaderboardScoreboard,{type ScoreboardRow} from './leaderboard-scoreboard';
@@ -46,6 +46,8 @@ export type AdminPublishConfig = {
   publishScoreboard: boolean;
   podiumEnabled: boolean;
   revealedPlaces: (1 | 2 | 3)[];
+  podiumVisibility: LeaderboardVisibility;
+  scoreboardVisibility: LeaderboardVisibility;
 };
 
 const PODIUM_REVEAL_BUTTONS: {place: 1 | 2 | 3; label: string; short: string; tier: 'bronze' | 'silver' | 'gold'}[] = [
@@ -101,6 +103,12 @@ export default function AdminLeaderboard({
   const [revealedPlaces, setRevealedPlaces] = useState<(1 | 2 | 3)[]>(
     published && initialPublishConfig?.podiumEnabled ? (initialPublishConfig?.revealedPlaces ?? []) : [],
   );
+  const [podiumVisibility, setPodiumVisibility] = useState<LeaderboardVisibility>(
+    initialPublishConfig?.podiumVisibility ?? {mode: 'all', teamIds: []},
+  );
+  const [scoreboardVisibility, setScoreboardVisibility] = useState<LeaderboardVisibility>(
+    initialPublishConfig?.scoreboardVisibility ?? {mode: 'all', teamIds: []},
+  );
   const [pubBusy, setPubBusy] = useState(false);
   const [pubError, setPubError] = useState('');
 
@@ -117,6 +125,10 @@ export default function AdminLeaderboard({
   const initialPodiumEnabled = initialPublishConfig?.podiumEnabled;
   const initialRoundIdsKey = (initialPublishConfig?.roundIds ?? []).join(',');
   const initialRevealedKey = (initialPublishConfig?.revealedPlaces ?? []).join(',');
+  const initialPodiumVisMode = initialPublishConfig?.podiumVisibility?.mode;
+  const initialPodiumVisKey = (initialPublishConfig?.podiumVisibility?.teamIds ?? []).join(',');
+  const initialScoreboardVisMode = initialPublishConfig?.scoreboardVisibility?.mode;
+  const initialScoreboardVisKey = (initialPublishConfig?.scoreboardVisibility?.teamIds ?? []).join(',');
 
   useEffect(() => {
     if (!initialMode) return;
@@ -130,6 +142,16 @@ export default function AdminLeaderboard({
       ? initialRevealedKey.split(',').map(Number).filter((n): n is 1 | 2 | 3 => n === 1 || n === 2 || n === 3)
       : [];
     setRevealedPlaces(nextPodiumEnabled ? parsedRevealed : []);
+    setPodiumVisibility(
+      initialPodiumVisMode === 'teams' && initialPodiumVisKey
+        ? {mode: 'teams', teamIds: initialPodiumVisKey.split(',')}
+        : {mode: 'all', teamIds: []},
+    );
+    setScoreboardVisibility(
+      initialScoreboardVisMode === 'teams' && initialScoreboardVisKey
+        ? {mode: 'teams', teamIds: initialScoreboardVisKey.split(',')}
+        : {mode: 'all', teamIds: []},
+    );
   }, [
     published,
     initialMode,
@@ -138,6 +160,10 @@ export default function AdminLeaderboard({
     initialPublishScoreboard,
     initialPodiumEnabled,
     initialRevealedKey,
+    initialPodiumVisMode,
+    initialPodiumVisKey,
+    initialScoreboardVisMode,
+    initialScoreboardVisKey,
   ]);
 
   const anyLive = scoreboardPublished || podiumEnabled;
@@ -224,6 +250,17 @@ export default function AdminLeaderboard({
     return preset.roundIds.every((id, idx) => visibleRounds[idx]?.id === id);
   }
 
+  const teamChoices = useMemo(
+    () => [...teams].sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code)),
+    [teams],
+  );
+
+  function visibilitySummary(vis: LeaderboardVisibility): string {
+    if (vis.mode !== 'teams' || !vis.teamIds.length) return 'All teams';
+    const match = teams.find((t) => t.id === vis.teamIds[0]);
+    return match ? `${match.name} only` : 'Selected team';
+  }
+
   function buildConfig(
     nextMode: 'all' | 'custom',
     nextRoundIds: string[],
@@ -231,6 +268,8 @@ export default function AdminLeaderboard({
     nextPublishScoreboard: boolean,
     nextPodiumEnabled: boolean,
     nextRevealedPlaces: (1 | 2 | 3)[],
+    nextPodiumVisibility: LeaderboardVisibility,
+    nextScoreboardVisibility: LeaderboardVisibility,
   ) {
     const resolvedRounds = nextMode === 'custom' && nextRoundIds.length > 0
       ? rounds.filter((round) => nextRoundIds.includes(round.id))
@@ -245,6 +284,8 @@ export default function AdminLeaderboard({
       publishScoreboard: nextPublishScoreboard,
       podiumEnabled: nextPodiumEnabled,
       revealedPlaces: nextPodiumEnabled ? nextRevealedPlaces : [],
+      podiumVisibility: nextPodiumVisibility,
+      scoreboardVisibility: nextScoreboardVisibility,
       label,
     };
   }
@@ -256,6 +297,8 @@ export default function AdminLeaderboard({
     publishScoreboard: boolean;
     podiumEnabled: boolean;
     revealedPlaces: (1 | 2 | 3)[];
+    podiumVisibility: LeaderboardVisibility;
+    scoreboardVisibility: LeaderboardVisibility;
   }, forceSync = true) {
     if (pubBusy) return;
     const prev = {
@@ -265,6 +308,8 @@ export default function AdminLeaderboard({
       publishScoreboard: scoreboardPublished,
       podiumEnabled,
       revealedPlaces,
+      podiumVisibility,
+      scoreboardVisibility,
     };
 
     setPublishMode(next.mode);
@@ -273,6 +318,8 @@ export default function AdminLeaderboard({
     setScoreboardPublished(next.publishScoreboard);
     setPodiumEnabled(next.podiumEnabled);
     setRevealedPlaces(next.podiumEnabled ? next.revealedPlaces : []);
+    setPodiumVisibility(next.podiumVisibility);
+    setScoreboardVisibility(next.scoreboardVisibility);
     setPubError('');
 
     const shouldPublish = next.publishScoreboard || next.podiumEnabled;
@@ -289,6 +336,8 @@ export default function AdminLeaderboard({
           next.publishScoreboard,
           next.podiumEnabled,
           next.revealedPlaces,
+          next.podiumVisibility,
+          next.scoreboardVisibility,
         ),
       );
       if (!result.ok) {
@@ -298,11 +347,15 @@ export default function AdminLeaderboard({
         setScoreboardPublished(prev.publishScoreboard);
         setPodiumEnabled(prev.podiumEnabled);
         setRevealedPlaces(prev.revealedPlaces);
+        setPodiumVisibility(prev.podiumVisibility);
+        setScoreboardVisibility(prev.scoreboardVisibility);
         setPubError(result.error);
       } else {
         setScoreboardPublished(result.config.publishScoreboard);
         setPodiumEnabled(result.config.podiumEnabled);
         setRevealedPlaces(result.config.revealedPlaces);
+        setPodiumVisibility(result.config.podiumVisibility);
+        setScoreboardVisibility(result.config.scoreboardVisibility);
       }
     } catch {
       setPublishMode(prev.mode);
@@ -311,6 +364,8 @@ export default function AdminLeaderboard({
       setScoreboardPublished(prev.publishScoreboard);
       setPodiumEnabled(prev.podiumEnabled);
       setRevealedPlaces(prev.revealedPlaces);
+      setPodiumVisibility(prev.podiumVisibility);
+      setScoreboardVisibility(prev.scoreboardVisibility);
       setPubError('Unable to update leaderboard publication. Try again.');
     } finally {
       setPubBusy(false);
@@ -325,6 +380,8 @@ export default function AdminLeaderboard({
       publishScoreboard: scoreboardPublished,
       podiumEnabled: true,
       revealedPlaces: [],
+      podiumVisibility,
+      scoreboardVisibility,
     }, true);
   }
 
@@ -340,6 +397,8 @@ export default function AdminLeaderboard({
       publishScoreboard: scoreboardPublished,
       podiumEnabled: true,
       revealedPlaces: nextRevealed,
+      podiumVisibility,
+      scoreboardVisibility,
     }, true);
   }
 
@@ -351,7 +410,37 @@ export default function AdminLeaderboard({
       publishScoreboard: scoreboardPublished,
       podiumEnabled: false,
       revealedPlaces: [],
+      podiumVisibility,
+      scoreboardVisibility,
     }, true);
+  }
+
+  async function handleChangePodiumVisibility(value: string) {
+    const nextVis: LeaderboardVisibility = value === 'all' ? {mode: 'all', teamIds: []} : {mode: 'teams', teamIds: [value]};
+    await persistPublication({
+      mode: publishMode,
+      roundIds: selectedRoundIds,
+      includeTotal,
+      publishScoreboard: scoreboardPublished,
+      podiumEnabled,
+      revealedPlaces,
+      podiumVisibility: nextVis,
+      scoreboardVisibility,
+    }, false);
+  }
+
+  async function handleChangeScoreboardVisibility(value: string) {
+    const nextVis: LeaderboardVisibility = value === 'all' ? {mode: 'all', teamIds: []} : {mode: 'teams', teamIds: [value]};
+    await persistPublication({
+      mode: publishMode,
+      roundIds: selectedRoundIds,
+      includeTotal,
+      publishScoreboard: scoreboardPublished,
+      podiumEnabled,
+      revealedPlaces,
+      podiumVisibility,
+      scoreboardVisibility: nextVis,
+    }, false);
   }
 
   async function handleToggleCommonLeaderboard() {
@@ -362,6 +451,8 @@ export default function AdminLeaderboard({
       publishScoreboard: !scoreboardPublished,
       podiumEnabled,
       revealedPlaces,
+      podiumVisibility,
+      scoreboardVisibility,
     }, true);
   }
 
@@ -373,6 +464,8 @@ export default function AdminLeaderboard({
       publishScoreboard: scoreboardPublished,
       podiumEnabled,
       revealedPlaces,
+      podiumVisibility,
+      scoreboardVisibility,
     }, false);
   }
 
@@ -580,10 +673,12 @@ export default function AdminLeaderboard({
                   ? [
                       podiumEnabled
                         ? (revealedPlaces.length > 0
-                          ? `Podium: ${PODIUM_REVEAL_BUTTONS.filter((b) => revealedPlaces.includes(b.place)).map((b) => b.short).join(', ')} revealed`
-                          : 'Podium: Ready (empty)')
+                          ? `Podium: ${PODIUM_REVEAL_BUTTONS.filter((b) => revealedPlaces.includes(b.place)).map((b) => b.short).join(', ')} revealed (${visibilitySummary(podiumVisibility)})`
+                          : `Podium: Ready (${visibilitySummary(podiumVisibility)})`)
                         : null,
-                      scoreboardPublished ? `Common: Published (${activeViewLabel}${includeTotal ? ' + Total' : ''})` : null,
+                      scoreboardPublished
+                        ? `Common: Published (${activeViewLabel}${includeTotal ? ' + Total' : ''} · ${visibilitySummary(scoreboardVisibility)})`
+                        : null,
                     ].filter(Boolean).join(' · ')
                   : 'Unpublished'}
               </span>
@@ -652,28 +747,51 @@ export default function AdminLeaderboard({
                   </button>
                 </>
               )}
+
+              <label className="leaderboard-visibility-control">
+                <span className="leaderboard-visibility-label">
+                  <Eye size={13} aria-hidden="true" /> Visibility
+                </span>
+                <select
+                  aria-label="Podium visibility"
+                  disabled={pubBusy}
+                  value={podiumVisibility.mode === 'teams' && podiumVisibility.teamIds[0] ? podiumVisibility.teamIds[0] : 'all'}
+                  onChange={(e) => handleChangePodiumVisibility(e.target.value)}
+                >
+                  <option value="all">All teams</option>
+                  {teamChoices.length > 0 && (
+                    <optgroup label="Specific team only">
+                      {teamChoices.map((team) => (
+                        <option key={team.id} value={team.id}>
+                          {team.name} ({team.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
             </div>
           </div>
 
-          {rounds.length > 0 && (
-            <div className="leaderboard-publish-options" role="group" aria-label="Choose what to display in the common leaderboard">
-              <span className="leaderboard-publish-label">Common leaderboard</span>
-              <div className="leaderboard-preset-list">
-                {presets.map((preset) => {
-                  const active = isPresetActive(preset);
-                  return (
-                    <button
-                      key={preset.key}
-                      type="button"
-                      className={'leaderboard-preset-btn' + (active ? ' is-active' : '')}
-                      aria-pressed={active}
-                      disabled={pubBusy}
-                      onClick={() => syncDisplayOptions(preset.mode, preset.roundIds, includeTotal)}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
+          <div className="leaderboard-publish-options" role="group" aria-label="Choose what to display in the common leaderboard">
+            <span className="leaderboard-publish-label">Common leaderboard</span>
+            <div className="leaderboard-preset-list">
+              {rounds.length > 0 && presets.map((preset) => {
+                const active = isPresetActive(preset);
+                return (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className={'leaderboard-preset-btn' + (active ? ' is-active' : '')}
+                    aria-pressed={active}
+                    disabled={pubBusy}
+                    onClick={() => syncDisplayOptions(preset.mode, preset.roundIds, includeTotal)}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              {rounds.length > 0 && (
                 <button
                   type="button"
                   className={'leaderboard-preset-btn leaderboard-total-btn' + (includeTotal ? ' is-active' : '')}
@@ -684,9 +802,32 @@ export default function AdminLeaderboard({
                   {includeTotal && <Check size={14} strokeWidth={2.6} aria-hidden="true" />}
                   Including Total
                 </button>
-              </div>
+              )}
+
+              <label className="leaderboard-visibility-control">
+                <span className="leaderboard-visibility-label">
+                  <Eye size={13} aria-hidden="true" /> Visibility
+                </span>
+                <select
+                  aria-label="Common leaderboard visibility"
+                  disabled={pubBusy}
+                  value={scoreboardVisibility.mode === 'teams' && scoreboardVisibility.teamIds[0] ? scoreboardVisibility.teamIds[0] : 'all'}
+                  onChange={(e) => handleChangeScoreboardVisibility(e.target.value)}
+                >
+                  <option value="all">All teams</option>
+                  {teamChoices.length > 0 && (
+                    <optgroup label="Specific team only">
+                      {teamChoices.map((team) => (
+                        <option key={team.id} value={team.id}>
+                          {team.name} ({team.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
             </div>
-          )}
+          </div>
 
           {pubError && (
             <p className="error leaderboard-banner" role="alert">

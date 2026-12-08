@@ -11,6 +11,7 @@ import {
   leaderboardPublishPresets,
   buildPublishedLeaderboard,
   parsePublishedLeaderboard,
+  canTeamViewLeaderboardPart,
 } from '../lib/ranking.mjs';
 test('shared ranks for ties',()=>assert.deepEqual(rank([{name:'A',score:90},{name:'B',score:90},{name:'C',score:80}]).map(x=>x.rank),[1,1,3]));
 const teams=[{id:'t',number:1,name:'Team',status:'approved'}],rounds=[{id:'r',name:'Round'}],eligible=[{round_id:'r',team_id:'t'}],assignments=[{round_id:'r',judge_id:'a'},{round_id:'r',judge_id:'b'}];
@@ -247,4 +248,21 @@ test('staged podium reveal hides unrevealed positions and separates common leade
   assert.deepEqual(commonOnly.revealedPlaces,[]);
   assert.deepEqual(commonOnly.podiumEntries,[]);
   assert.equal(commonOnly.entries.length,3);
+
+  // Step 4: Separate visibility controls for podium vs common leaderboard
+  const scoped=buildPublishedLeaderboard(threeTeams,oneRound,[],[],[],overrides,{
+    mode:'all',
+    includeTotal:true,
+    publishScoreboard:true,
+    podiumEnabled:true,
+    revealedPlaces:[3],
+    podiumVisibility:{mode:'teams',teamIds:['t2']},
+    scoreboardVisibility:{mode:'all',teamIds:[]},
+  });
+  const parsedScoped=parsePublishedLeaderboard(scoped);
+  assert.equal(canTeamViewLeaderboardPart(parsedScoped.podiumVisibility,'t2'),true);
+  assert.equal(canTeamViewLeaderboardPart(parsedScoped.podiumVisibility,'t1'),false);
+  assert.equal(canTeamViewLeaderboardPart(parsedScoped.podiumVisibility,null),false);
+  assert.equal(canTeamViewLeaderboardPart(parsedScoped.scoreboardVisibility,'t1'),true);
+  assert.equal(canTeamViewLeaderboardPart(parsedScoped.scoreboardVisibility,'t2'),true);
 });

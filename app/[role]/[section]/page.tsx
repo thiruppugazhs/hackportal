@@ -88,11 +88,15 @@ if(section==='profile'){
 }
 if(role==='admin'&&section==='system-health')return <SystemHealth client={client}/>;
 const needsParticipantAttendance=role==='participant'&&['dashboard','team','problem-statements','rounds','submissions'].includes(section);
+const needsParticipantTeamId=role==='participant'&&section==='leaderboard';
 const needsJudgeEvalCounts=role==='judge'&&['dashboard','submissions','evaluations'].includes(section);
-const [{results,counts},attLookup,judgeEvalCountsLookup]=await Promise.all([
+const [{results,counts},attLookup,participantTeamLookup,judgeEvalCountsLookup]=await Promise.all([
   loadWorkspaceData(client,role,section),
   needsParticipantAttendance
     ?client.from('team_attendance').select('team_id,checked_in_at').limit(1)
+    :Promise.resolve({data:null,error:null}),
+  needsParticipantTeamId
+    ?client.from('teams').select('id').eq('owner',user.id).maybeSingle()
     :Promise.resolve({data:null,error:null}),
   needsJudgeEvalCounts
     ?client.rpc('round_evaluation_counts')
@@ -530,6 +534,8 @@ case 'leaderboard': {
       publishScoreboard:savedConfig.publishScoreboard,
       podiumEnabled:savedConfig.podiumEnabled,
       revealedPlaces:savedConfig.revealedPlaces,
+      podiumVisibility:savedConfig.podiumVisibility,
+      scoreboardVisibility:savedConfig.scoreboardVisibility,
     }}
   />;
   break;
@@ -642,7 +648,8 @@ case 'leaderboard': {
       entries:publication.entries,
     })) as PublishedBoardRow[];
   const roundMeta=rounds.map(r=>({id:String(r.id),name:String(r.name),position:Number(r.position??0)}));
-  body=<ParticipantLeaderboardLive initialPublications={initialPublications} rounds={roundMeta}/>;
+  const viewerTeamId=!participantTeamLookup.error&&participantTeamLookup.data?.id?String(participantTeamLookup.data.id):null;
+  body=<ParticipantLeaderboardLive initialPublications={initialPublications} rounds={roundMeta} viewerTeamId={viewerTeamId}/>;
   break;
 }
 case 'announcements':body=announcementsView;break;
