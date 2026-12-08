@@ -16,7 +16,7 @@ export default function WorkspaceShell({role,userId,name,event,children}:{role:s
  const initials=name.trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()).join('')||'H';
  const label=roleLabels[role]||role;
  const links=navigation[role];
- const recordsLayout=['teams','team','register','submissions','evaluations'].includes(page);
+ const recordsLayout=['teams','team','register','submissions','evaluations','judges'].includes(page);
  return <div className={recordsLayout?'shell records-workspace':'shell'}>
  {menuOpen&&<button type="button" aria-label="Close navigation" className="mobile-overlay" onClick={()=>setMenuOpen(false)}/>}
  <aside className={'sidebar '+(menuOpen?'is-open':'')} id="workspace-sidebar"><button className="mobile-close" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={16}/></button>

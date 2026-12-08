@@ -1,18 +1,23 @@
 'use client';
-import {useRef,useState} from 'react';
-import {ArrowUpRight,X} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';
+import {ArrowUpRight,Plus,X} from 'lucide-react';
 
-export default function RecordDialog({title,action='View details',children}:{
+export default function RecordDialog({title,action='View details',primary=false,initialOpen=false,children}:{
   title:string;
   action?:string;
+  primary?:boolean;
+  initialOpen?:boolean;
   children:React.ReactNode;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(initialOpen);
+  useEffect(()=>{
+    if(initialOpen&&!dialog.current?.open) dialog.current?.showModal();
+  },[initialOpen]);
   return <>
-    <button type="button" className="records-action" aria-haspopup="dialog"
-      aria-label={action+': '+title} onClick={()=>{dialog.current?.showModal();setOpen(true);}}>
-      {action}<ArrowUpRight size={15} aria-hidden="true"/>
+    <button type="button" className={primary?'btn':'records-action'} aria-haspopup="dialog"
+      aria-label={primary?action:action+': '+title} onClick={()=>{dialog.current?.showModal();setOpen(true);}}>
+      {primary&&<Plus size={17} aria-hidden="true"/>}{action}{!primary&&<ArrowUpRight size={15} aria-hidden="true"/>}
     </button>
     <dialog ref={dialog} className="profile-dialog" aria-label={title}
       onClose={()=>setOpen(false)} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close();}}>

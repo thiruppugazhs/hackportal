@@ -3,6 +3,7 @@ import Link from 'next/link';
 import {Search} from 'lucide-react';
 import type {ReactNode} from 'react';
 import {EmptyState} from './ui';
+import FilterMenu,{type FilterOptions} from './filter-menu';
 
 type RecordRow = {
   id: string;
@@ -17,7 +18,7 @@ type RecordsTableProps = {
   records: RecordRow[];
   href?: string;
   search?: {value: string; placeholder: string};
-  filter?: {name: string; label: string; value: string; options: [string, string][]};
+  filter?: FilterOptions;
   scope?: {name: string; value: string};
   actions?: ReactNode;
   emptyMessage?: string;
@@ -43,19 +44,18 @@ export default function RecordsTable({
             <Form key={[search?.value,filter?.value,scope?.value].join('|')} action={href}
               className="records-search" role="search" aria-label={label}>
               {scope && <input type="hidden" name={scope.name} value={scope.value}/>}
+              {filter?.value && <input type="hidden" name={filter.name} value={filter.value}/>}
               {search && (
                 <div className="records-search-field">
-                  <Search size={17} aria-hidden="true"/>
                   <input type="search" name="search" aria-label={'Search ' + label.toLowerCase()}
                     placeholder={search.placeholder} defaultValue={search.value}/>
+                  <button type="submit" aria-label="Submit search" title="Search"><Search size={17} aria-hidden="true"/></button>
                 </div>
               )}
-              {filter && (
-                <select name={filter.name} aria-label={filter.label} defaultValue={filter.value}>
-                  {filter.options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-                </select>
-              )}
-              <button type="submit" className="btn secondary">Apply</button>
+              {filter && <FilterMenu href={href} filter={filter} query={{
+                ...(search?.value?{search:search.value}:{}),
+                ...(scope?{[scope.name]:scope.value}:{}),
+              }}/>}
               {isFiltered && clearHref && <Link href={clearHref} className="records-action">Clear</Link>}
             </Form>
           )}
