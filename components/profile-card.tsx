@@ -175,12 +175,14 @@ export default function ProfileCard({
             </div>
           </div>
 
-          <div className="profile-hero-actions">
-            <Link className="btn secondary" href="/reset-password">
-              <KeyRound size={15} aria-hidden="true" />
-              Change password
-            </Link>
-          </div>
+          {profile.role !== 'judge' && (
+            <div className="profile-hero-actions">
+              <Link className="btn secondary" href="/reset-password">
+                <KeyRound size={15} aria-hidden="true" />
+                Change password
+              </Link>
+            </div>
+          )}
         </div>
 
         {profile.role === 'participant' && participant && (
@@ -259,23 +261,8 @@ export default function ProfileCard({
 
         <section className="card profile-side-card stack">
           <div className="profile-section-head">
-            <h3>Security & quick access</h3>
-            <p className="muted">Keep your account secure and jump to your workspace.</p>
-          </div>
-
-          <div className="profile-security-box">
-            <div className="profile-security-copy">
-              <span className="profile-detail-icon" aria-hidden="true">
-                <KeyRound size={17} strokeWidth={1.9} />
-              </span>
-              <div>
-                <strong>Account password</strong>
-                <p className="muted">Update your password at any time to keep your sign-in protected.</p>
-              </div>
-            </div>
-            <Link className="btn secondary" href="/reset-password">
-              Update password
-            </Link>
+            <h3>Quick access</h3>
+            <p className="muted">Jump directly to your workspace modules.</p>
           </div>
 
           <div className="profile-shortcuts">

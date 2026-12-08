@@ -29,7 +29,7 @@ const statusText=(s:string)=><span className="status-text">{s}</span>;
 const empty=(s:string)=><div className="card"><EmptyState>{s}</EmptyState></div>;
 const opts=(rows:Row[],key='name')=>rows.map(r=>[r.id,String(r[key])] as [string,string]);
 export const dynamic='force-dynamic';
-export default async function Workspace({params,searchParams}:{params:Promise<{role:string;section:string}>,searchParams:Promise<Record<string,string>>}){const {role,section}=await params;const q=await searchParams;if(!navigation[role]?.some(x=>x[0]===section))notFound();const {client,profile,user}=await authorize(role);if(profile.must_change_password)redirect('/reset-password');if(role==='admin'&&section==='logs')return <ActivityLogs client={client} query={q}/>;
+export default async function Workspace({params,searchParams}:{params:Promise<{role:string;section:string}>,searchParams:Promise<Record<string,string>>}){const {role,section}=await params;const q=await searchParams;if(!navigation[role]?.some(x=>x[0]===section))notFound();const {client,profile,user}=await authorize(role);if(role==='admin'&&profile.must_change_password)redirect('/reset-password');if(role==='admin'&&section==='logs')return <ActivityLogs client={client} query={q}/>;
 if(section==='profile'){
   if(role==='participant'){
     const [teamRes,membersRes,selectionsRes,problemsRes,submissionsRes]=await Promise.all([
@@ -327,7 +327,7 @@ case 'judges':body=<RecordsTable label="Judges" columns={['Name','Email','Organi
       <AdminForm action="judge" button="Create judge">
         <Field name="name" label="Full name"/><Field name="email" type="email"/><Field name="phone" type="tel"/>
         <Field name="designation"/><Field name="organization"/>
-        <Field name="password" label="Temporary password" type="password" minLength={8}/>
+        <Field name="password" label="Password" type="password" minLength={8}/>
       </AdminForm>
     </section>
   </RecordDialog>}
