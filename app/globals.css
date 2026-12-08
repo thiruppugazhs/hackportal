@@ -68,6 +68,47 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 @media(max-width:420px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.metric-card{padding:13px;min-height:104px;gap:6px}.metric-copy{gap:9px}.metric-card .metric-label{font-size:11px}.metric-card .metric{font-size:26px}.metric-card .metric[data-value-type=string]{font-size:17px}.metric-outline-icon{width:18px;height:18px}.problem-card-head h2{font-size:19px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 .profile-dialog{white-space:normal}.account>.notification-toast{display:flex}
+
+/* Record workspaces */
+.records-panel{min-width:0;overflow:hidden;border:1px solid #e4e4e0;border-radius:14px;background:#fff}
+.records-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid #ecece8}
+.records-search{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.records-search-field{display:flex;align-items:center;flex:1 1 245px;max-width:410px;min-width:0;position:relative;color:#62645c}
+.records-search-field svg{position:absolute;left:12px;pointer-events:none}
+.records-search-field input{padding-left:37px;background:#f8f8f6}
+.records-search select{width:auto;max-width:100%}
+.records-toolbar input,.records-toolbar select,.records-toolbar .btn{min-height:38px;font-size:13px;padding-top:8px;padding-bottom:8px}
+.records-scroll{overflow-x:auto}
+.records-scroll:focus-visible{outline:2px solid #9a6a00;outline-offset:-2px}
+.records-panel table{font-size:14px}
+.records-panel thead th{font-size:11px;font-weight:650;letter-spacing:.055em;color:#54564e;background:#f7f7f5}
+.records-panel th,.records-panel td{padding:14px 18px;border-color:#efefeb}
+.records-panel tbody th{background:transparent;color:#20211d;font-size:14px;letter-spacing:normal;text-transform:none;font-weight:650}
+.records-panel tbody td{color:#4e5149;white-space:normal;min-width:85px;overflow-wrap:anywhere}
+.records-panel tbody td:last-child{max-width:330px}
+.records-panel tbody tr:last-child th,.records-panel tbody tr:last-child td{border-bottom:0}
+.records-panel tbody tr:hover{background:#fffdf5}
+.records-panel tbody .status-text{color:#54574e}
+.records-action{display:inline-flex;align-items:center;gap:6px;padding:6px 0;border:0;background:transparent;color:#745000;font-size:13px;font-weight:650;white-space:nowrap}
+.records-action:hover{text-decoration:underline;text-underline-offset:3px}
+.records-round-tabs a[aria-current=page]{background:var(--primary);color:#281e00;box-shadow:none}
+.record-detail{padding:26px 24px}
+.record-detail>header,.record-detail>:first-child{padding-right:44px}
+.record-detail .stack{min-width:0}
+.record-detail a,.record-detail p{overflow-wrap:anywhere}
+.registration-panel .registration-section{display:grid;gap:16px;padding:18px;border-bottom:1px solid #ecece8}
+.registration-panel .registration-section h2{font-size:16px}
+.registration-panel .registration-footer{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:16px 18px;background:#fafaf8}
+.registration-panel .registration-error{margin:12px 18px}
+.records-workspace .nav a.active{background:var(--primary);color:#232119;font-weight:700}
+.records-workspace .nav a.active:before{display:none}
+.records-workspace .page-heading-icon{display:none}
+@media(max-width:560px){
+  .records-toolbar,.records-panel th,.records-panel td{padding-left:12px;padding-right:12px}
+  .records-search-field{flex-basis:100%;max-width:none}
+  .record-detail{padding:20px 16px}
+  .registration-panel .registration-section,.registration-panel .registration-footer{padding:14px}
+}
 /* Compact workspace headings, aligned form controls and round navigation. */
 .content.content{padding:18px 26px 32px;gap:14px}
 .page-heading.page-heading{gap:10px;padding:0;align-items:center}
