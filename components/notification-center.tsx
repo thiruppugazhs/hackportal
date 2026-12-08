@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import {createBrowserClient} from '@supabase/ssr';
 import {Bell,X} from 'lucide-react';
 import {useRouter} from 'next/navigation';
@@ -286,22 +287,24 @@ export default function NotificationCenter({role, userId}: {role: string; userId
         </div>
       </dialog>
 
-      {toast && (
-        <div className="notification-toast" role="status">
-          <div>
-            <strong>{toast.title}</strong>
-            <p>{toast.body}</p>
-          </div>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => setToast(null)}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
+      {toast && typeof document !== 'undefined' &&
+        createPortal(
+          <div className="notification-toast" role="status">
+            <div className="notification-toast-copy">
+              <strong>{toast.title}</strong>
+              <p>{toast.body}</p>
+            </div>
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setToast(null)}
+            >
+              <X size={16} />
+            </button>
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
