@@ -1,15 +1,12 @@
 import Link from 'next/link';
 import {
   ArrowRight,
-  Award,
   Briefcase,
   Building2,
   Calendar,
-  CheckCircle2,
   ClipboardCheck,
   FileText,
   FolderOpen,
-  Gavel,
   GraduationCap,
   KeyRound,
   Layers,
@@ -17,7 +14,6 @@ import {
   Phone,
   Shield,
   ShieldCheck,
-  User,
   Users,
 } from 'lucide-react';
 
@@ -52,22 +48,10 @@ export type JudgeProfileExtras = {
   pendingEvaluations: number;
 };
 
-const roleConfig: Record<string, {label: string; subtitle: string; Icon: typeof User}> = {
-  participant: {
-    label: 'Participant',
-    subtitle: 'Hackathon competitor account',
-    Icon: Award,
-  },
-  judge: {
-    label: 'Judge',
-    subtitle: 'Official evaluation panelist',
-    Icon: Gavel,
-  },
-  admin: {
-    label: 'Organizer',
-    subtitle: 'Hackathon administrator',
-    Icon: Shield,
-  },
+const roleLabels: Record<string, string> = {
+  participant: 'Participant',
+  judge: 'Judge',
+  admin: 'Organizer',
 };
 
 function formatJoinDate(iso?: string | null): string {
@@ -102,10 +86,15 @@ export default function ProfileCard({
   participant?: ParticipantProfileExtras;
   judge?: JudgeProfileExtras;
 }) {
-  const roleInfo = roleConfig[profile.role] ?? roleConfig.participant;
-  const RoleIcon = roleInfo.Icon;
+  const roleLabel = roleLabels[profile.role] ?? 'Participant';
   const initials = getInitials(profile.name);
   const joined = formatJoinDate(profile.created_at);
+  const statusLabel =
+    profile.role === 'participant' && profile.email_verified
+      ? 'Verified'
+      : profile.active !== false
+        ? 'Active'
+        : 'Inactive';
 
   const detailItems: {
     key: string;
@@ -196,19 +185,12 @@ export default function ProfileCard({
               {initials}
             </div>
             <div className="profile-identity-copy">
-              <div className="profile-badges">
-                <span className="profile-role-pill">
-                  <RoleIcon size={13} aria-hidden="true" />
-                  {roleInfo.label}
-                </span>
-                {profile.active !== false && (
-                  <span className="profile-status-pill">
-                    <CheckCircle2 size={13} aria-hidden="true" />
-                    {profile.role === 'participant' && profile.email_verified ? 'Verified' : 'Active'}
-                  </span>
-                )}
-              </div>
               <h2>{profile.name}</h2>
+              <p className="profile-meta-line">
+                <span>{roleLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span className="profile-status-inline">{statusLabel}</span>
+              </p>
               <p className="profile-subtitle">
                 {profile.role === 'judge' && (profile.designation || profile.organization)
                   ? [profile.designation, profile.organization].filter(Boolean).join(' · ')

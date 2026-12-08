@@ -448,7 +448,7 @@ export default function AdminLeaderboard({
                             <div className="leaderboard-round-title">
                               <strong>{round.name}</strong>
                               <span className="muted">Max {round.max_marks}</span>
-                              {isOverridden && <span className="leaderboard-edited-tag">Edited</span>}
+                              {isOverridden && <span className="leaderboard-edited-note">· Edited</span>}
                             </div>
                             <p className="muted">{detailText}</p>
                             {isOverridden && (
