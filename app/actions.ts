@@ -11,6 +11,7 @@ import {validateRegistration,registrationError} from '@/lib/registration-validat
 import {validateMarks,evaluationError,parseJudgeLimit,isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
 import {parseTicketInput} from '@/lib/ticket-token.mjs';
 import {isValidTeamAvatar} from '@/lib/team-avatars.mjs';
+import {validateFeedbackSubmission} from '@/lib/feedback.mjs';
 const str=(f:FormData,k:string)=>String(f.get(k)||'').trim();
 const num=(f:FormData,k:string)=>Number(str(f,k));
 const check=(f:FormData,k:string)=>f.get(k)==='on';
@@ -142,7 +143,7 @@ export async function evaluate(f:FormData){
   }
   const result=await client.rpc('save_evaluation',{r:round,t:team,m:marks.marks,feedback:str(f,'remarks'),final:mode==='submit'});
   if(result.error)return {ok:false as const,error:evaluationError(result.error)};
-  for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/dashboard'])revalidatePath(path);
+  for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/feedbacks','/admin/dashboard'])revalidatePath(path);
   return {ok:true as const,message:mode==='submit'?'Evaluation submitted. Marks have been saved to the admin leaderboard.':'Draft saved. Submit the evaluation to include marks in the leaderboard.'};
 }
 export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',round_judge_limit:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string;code?:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
@@ -658,4 +659,73 @@ export async function removeTeamAttendance(teamIdInput:string):Promise<{ok:true}
     '/participant/dashboard','/participant/team','/participant/problem-statements','/participant/rounds','/participant/submissions',
   ]) revalidatePath(path);
   return {ok:true};
+}
+
+export type PendingRoundFeedback={
+  roundId:string;
+  roundName:string;
+  roundPosition:number;
+  teamId:string;
+  teamName:string;
+  evaluatedAt:string;
+};
+
+async function fetchPendingFeedbacksForClient(client:Awaited<ReturnType<typeof db>>):Promise<PendingRoundFeedback[]>{
+  const res=await client.rpc('pending_team_feedbacks');
+  if(res.error){
+    if(['PGRST202','42883','42P01','PGRST205'].includes(res.error.code||'')) return [];
+    return [];
+  }
+  return ((res.data||[]) as {
+    round_id:string;round_name:string;round_position:number|string;
+    team_id:string;team_name:string;evaluated_at:string;
+  }[]).map(row=>({
+    roundId:row.round_id,
+    roundName:String(row.round_name||'Round'),
+    roundPosition:Number(row.round_position??0),
+    teamId:row.team_id,
+    teamName:String(row.team_name||'Team'),
+    evaluatedAt:row.evaluated_at,
+  }));
+}
+
+export async function getPendingTeamFeedbacks():Promise<PendingRoundFeedback[]>{
+  const {client}=await authorize('participant');
+  return fetchPendingFeedbacksForClient(client);
+}
+
+export async function submitRoundFeedback(input:{
+  roundId:string;
+  problem_rating:number;
+  difficulty_level:string;
+  judge_rating:number;
+  hackathon_rating:number;
+  platform_rating:number;
+  comments?:string;
+}):Promise<{ok:true;pending:PendingRoundFeedback[]}|{ok:false;error:string}>{
+  const {client,user}=await authorize('participant');
+  const validated=validateFeedbackSubmission(input);
+  if(!validated.ok) return {ok:false,error:validated.error};
+  const d=validated.data;
+
+  const res=await client.rpc('submit_round_feedback',{
+    p_round_id:d.roundId,
+    p_problem_rating:d.problem_rating,
+    p_difficulty_level:d.difficulty_level,
+    p_judge_rating:d.judge_rating,
+    p_hackathon_rating:d.hackathon_rating,
+    p_platform_rating:d.platform_rating,
+    p_comments:d.comments,
+  });
+  if(res.error){
+    if(['PGRST202','42883','42P01'].includes(res.error.code||'')){
+      return {ok:false,error:'Feedback database migration (014_round_feedbacks.sql) has not been applied yet.'};
+    }
+    return {ok:false,error:res.error.message||'Could not submit feedback. Please try again.'};
+  }
+
+  await recordActivity(user.id,'feedback_submitted',{id:d.roundId});
+  for(const path of ['/admin/feedbacks','/admin/dashboard','/participant/dashboard']) revalidatePath(path);
+  const pending=await fetchPendingFeedbacksForClient(client);
+  return {ok:true,pending};
 }

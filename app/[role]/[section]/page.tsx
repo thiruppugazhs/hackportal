@@ -18,6 +18,8 @@ import RecordsTable from '@/components/records-table';
 import InstantToggle from '@/components/instant-toggle';
 import DeleteRecord from '@/components/delete-record';
 import AdminLeaderboard from '@/components/admin-leaderboard';
+import AdminFeedbackAnalytics from '@/components/admin-feedback-analytics';
+import type {DifficultyLevel} from '@/lib/feedback.mjs';
 import LeaderboardPodium,{type PodiumEntry} from '@/components/leaderboard-podium';
 import LeaderboardScoreboard,{type ScoreboardRow} from '@/components/leaderboard-scoreboard';
 import ProfileCard from '@/components/profile-card';
@@ -86,7 +88,7 @@ if(section==='profile'){
   return <ProfileCard profile={profile}/>;
 }
 if(role==='admin'&&section==='system-health')return <SystemHealth client={client}/>;
-const {results,counts}=await loadWorkspaceData(client,role,section);const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles,attendanceRecords]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const attendanceMarkers=profiles.filter(p=>p.role==='attendance');const attendanceByTeam=new Map((attendanceRecords||[]).map((a:Row)=>[a.team_id,a]));const profileName=(id?:string|null)=>profiles.find(p=>p.id===id)?.name||'—';const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
+const {results,counts}=await loadWorkspaceData(client,role,section);const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles,attendanceRecords,roundFeedbacks]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const attendanceMarkers=profiles.filter(p=>p.role==='attendance');const attendanceByTeam=new Map((attendanceRecords||[]).map((a:Row)=>[a.team_id,a]));const profileName=(id?:string|null)=>profiles.find(p=>p.id===id)?.name||'—';const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
 let myAttendance:Row|null=null;
 if(role==='participant'&&team&&['dashboard','team','problem-statements','rounds','submissions'].includes(section)){
   const attRes=await client.from('team_attendance').select('team_id,checked_in_at').eq('team_id',team.id).maybeSingle();
@@ -521,6 +523,59 @@ case 'leaderboard': {
       podiumEnabled:savedConfig.podiumEnabled,
       revealedPlaces:savedConfig.revealedPlaces,
     }}
+  />;
+  break;
+}
+case 'feedbacks': {
+  const orderedRounds=orderRounds(rounds).map(round=>({
+    id:round.id,
+    name:String(round.name),
+    position:Number(round.position??0),
+  }));
+  const teamById=new Map(teams.map(t=>[t.id,t]));
+  const roundById=new Map(rounds.map(r=>[r.id,r]));
+  const feedbackItems=((roundFeedbacks||[]) as Row[])
+    .slice()
+    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at))
+    .map(fb=>{
+      const t=teamById.get(fb.team_id);
+      const r=roundById.get(fb.round_id);
+      return {
+        id:String(fb.id),
+        round_id:String(fb.round_id),
+        roundName:r?String(r.name):'Round',
+        team_id:String(fb.team_id),
+        teamName:t?String(t.name):'Team',
+        teamCode:t?code(t):'—',
+        teamAvatar:t?.avatar??null,
+        problem_rating:Number(fb.problem_rating||0),
+        difficulty_level:(fb.difficulty_level||'moderate') as DifficultyLevel,
+        judge_rating:Number(fb.judge_rating||0),
+        hackathon_rating:Number(fb.hackathon_rating||0),
+        platform_rating:Number(fb.platform_rating||0),
+        comments:String(fb.comments||''),
+        created_at:String(fb.created_at||''),
+        createdLabel:shown(fb.created_at,s.timezone),
+      };
+    });
+  const evaluatedPairs=new Set<string>();
+  const evaluatedByRound=new Map<string,Set<string>>();
+  for(const ev of evaluations){
+    if(!ev.submitted) continue;
+    evaluatedPairs.add(`${ev.round_id}:${ev.team_id}`);
+    const bucket=evaluatedByRound.get(ev.round_id)??new Set<string>();
+    bucket.add(ev.team_id);
+    evaluatedByRound.set(ev.round_id,bucket);
+  }
+  const evaluatedPairsByRound:Record<string,number>={};
+  for(const [rid,set] of evaluatedByRound.entries()){
+    evaluatedPairsByRound[rid]=set.size;
+  }
+  body=<AdminFeedbackAnalytics
+    feedbacks={feedbackItems}
+    rounds={orderedRounds}
+    evaluatedPairsByRound={evaluatedPairsByRound}
+    totalEvaluatedPairs={evaluatedPairs.size}
   />;
   break;
 }
