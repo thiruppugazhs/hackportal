@@ -34,13 +34,12 @@ export default function LeaderboardScoreboard({
   emptyMessage = 'No teams yet.',
   onSelectTeam,
 }: LeaderboardScoreboardProps) {
-  const colTemplate = `92px minmax(190px, 1.85fr) ${roundNames.map(() => 'minmax(96px, 1fr)').join(' ')} minmax(108px, 1fr)`.replace(/\s+/g, ' ');
+  const colTemplate = `minmax(48px, 0.55fr) minmax(0, 2.2fr) ${roundNames.map(() => 'minmax(0, 0.85fr)').join(' ')} minmax(0, 0.9fr)`.replace(/\s+/g, ' ');
   const interactive = Boolean(onSelectTeam);
 
   return (
     <section className="scoreboard-wrap" aria-label="Leaderboard standings">
-      <div className="scoreboard-scroll" tabIndex={0} role="region" aria-label="Leaderboard standings table">
-        <div className="scoreboard-inner">
+      <div className="scoreboard-inner" role="table" aria-label="Leaderboard standings">
           <div
             className="scoreboard-ribbon scoreboard-header"
             role="row"
@@ -119,7 +118,6 @@ export default function LeaderboardScoreboard({
               })}
             </div>
           )}
-        </div>
       </div>
     </section>
   );
