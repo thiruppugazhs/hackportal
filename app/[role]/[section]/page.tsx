@@ -8,7 +8,7 @@ import {navigation} from '@/lib/navigation';
 import Registration from '@/components/registration';
 import Submission from '@/components/submission';
 import {SelectionForm} from '@/components/otp-forms';
-import {leaderboardRoster,orderRounds,roundScores,publishedLeaderboardRounds,type LeaderboardEntry} from '@/lib/ranking.mjs';
+import {leaderboardRoster,orderRounds,roundScores,publishedLeaderboardRounds,parsePublishedLeaderboard,type LeaderboardEntry} from '@/lib/ranking.mjs';
 import {loadWorkspaceData} from '@/lib/workspace-data';
 import PendingButton from '@/components/pending-button';
 import JudgeEvaluation from '@/components/judge-evaluation';
@@ -491,13 +491,20 @@ case 'leaderboard': {
       rounds:roundMap,
     };
   });
-  const publication=pubs.find(p=>p.scope==='overall'&&p.published)??pubs.find(p=>p.published);
+  const overallPub=pubs.find(p=>p.scope==='overall');
+  const publication=(overallPub?.published?overallPub:null)??pubs.find(p=>p.published);
+  const savedConfig=parsePublishedLeaderboard(overallPub?.entries??publication?.entries);
   body=<AdminLeaderboard
     rounds={orderedRounds}
     teams={teamRows}
     published={Boolean(publication?.published)}
     publishedAt={publication?.published_at?shown(publication.published_at,s.timezone):null}
     initialSearch={searchValue}
+    initialPublishConfig={{
+      mode:savedConfig.mode,
+      roundIds:savedConfig.roundIds,
+      includeTotal:savedConfig.includeTotal,
+    }}
   />;
   break;
 }
@@ -548,9 +555,17 @@ case 'submissions':body=<>{participantTeamBanner}{attendanceGateNotice}<RecordsT
 case 'leaderboard': {
   const publishedBoards=pubs.filter(publication=>publication.published);
   body=<>{publishedBoards.map(publication=>{
-    const entries=publication.entries as (LeaderboardEntry & {id?:string;number?:number;avatar?:string|null})[];
-    const columns=publishedLeaderboardRounds(entries,rounds);
+    const parsed=parsePublishedLeaderboard(publication.entries);
+    const entries=parsed.entries as (LeaderboardEntry & {id?:string;number?:number;avatar?:string|null})[];
+    const columns=publishedLeaderboardRounds(entries,rounds,parsed.roundIds);
     const orderedColumns=publication.scope==='overall'?orderRounds(columns):[];
+    const showTotal=publication.scope==='overall'?parsed.includeTotal:true;
+    const heading=publication.scope==='overall'
+      ?(parsed.mode==='custom'&&parsed.label?parsed.label:'Overall rankings')
+      :roundName(publication.scope);
+    const podiumTitle=publication.scope==='overall'
+      ?(parsed.mode==='custom'&&parsed.label?`${parsed.label} Leaders`:'Top Three')
+      :`${roundName(publication.scope)} Leaders`;
     const podiumEntries:PodiumEntry[]=entries
       .filter(entry=>entry.rank!==null&&entry.score!==null)
       .slice(0,3)
@@ -576,19 +591,20 @@ case 'leaderboard': {
     });
     return <section className="stack" key={publication.id}>
       <div className="row">
-        <h2>{publication.scope==='overall'?'Overall rankings':roundName(publication.scope)}</h2>
+        <h2>{heading}</h2>
         <span className="muted">Published {shown(publication.published_at,s.timezone)}</span>
       </div>
       {podiumEntries.length>0&&(
         <LeaderboardPodium
           entries={podiumEntries}
-          title={publication.scope==='overall'?'Top Three':roundName(publication.scope)+' Leaders'}
+          title={podiumTitle}
           subtitle={`Published ${shown(publication.published_at,s.timezone)}`}
         />
       )}
       <LeaderboardScoreboard
         roundNames={orderedColumns.map(col=>col.name)}
         totalLabel={publication.scope==='overall'?'Total':'Round score'}
+        showTotal={showTotal}
         rows={scoreboardRows}
         emptyMessage="No rankings published yet."
       />

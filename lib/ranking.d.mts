@@ -13,7 +13,14 @@ export function calculate(teams:Team[],rounds:Round[],eligible:Eligible[],assign
 export function leaderboardRoster(teams:Team[],rounds:Round[],eligible:Eligible[],assignments:Assignment[],evaluations:Evaluation[],overrides:Override[],scope?:string):RosterEntry[];
 export function orderRounds<T extends Round>(rounds:T[]):T[];
 export function roundScores(rounds:Round[],eligible:Eligible[],assignments:Assignment[],evaluations:Evaluation[],overrides?:Override[],scope?:string):(Score&{team_id:string})[];
-export function leaderboardTable(entries:LeaderboardEntry[],rounds:Round[],scope?:string):{headers:string[];rows:(string|number|null)[][]};
+type LeaderboardPublishConfig={mode:'all'|'custom';roundIds:string[];includeTotal:boolean;label?:string|null};
+type LeaderboardPublishPreset={key:string;label:string;mode:'all'|'custom';roundIds:string[]};
+type PublishedLeaderboardPayload={version:2;mode:'all'|'custom';roundIds:string[];includeTotal:boolean;label:string;entries:LeaderboardEntry[]};
+type ParsedPublishedLeaderboard={mode:'all'|'custom';roundIds:string[];includeTotal:boolean;label:string|null;entries:LeaderboardEntry[]};
+export function leaderboardTable(entries:LeaderboardEntry[],rounds:Round[],scope?:string,options?:{includeTotal?:boolean}):{headers:string[];rows:(string|number|null)[][]};
 export function leaderboardSnapshot(entries:(Ranking|RosterEntry)[],rounds:Round[],scope:string):LeaderboardEntry[];
-export function publishedLeaderboardRounds(entries:LeaderboardEntry[],knownRounds:Round[]):Round[];
-export type {LeaderboardEntry,RosterEntry,Score};
+export function leaderboardPublishPresets(rounds:Round[]):LeaderboardPublishPreset[];
+export function buildPublishedLeaderboard(teams:Team[],rounds:Round[],eligible:Eligible[],assignments:Assignment[],evaluations:Evaluation[],overrides:Override[],options?:Partial<LeaderboardPublishConfig>):PublishedLeaderboardPayload;
+export function parsePublishedLeaderboard(raw:unknown):ParsedPublishedLeaderboard;
+export function publishedLeaderboardRounds(entries:LeaderboardEntry[],knownRounds:Round[],selectedRoundIds?:string[]):Round[];
+export type {LeaderboardEntry,RosterEntry,Score,LeaderboardPublishConfig,LeaderboardPublishPreset,PublishedLeaderboardPayload,ParsedPublishedLeaderboard};

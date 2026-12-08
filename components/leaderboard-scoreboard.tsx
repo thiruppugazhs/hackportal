@@ -19,6 +19,7 @@ export type ScoreboardRow = {
 type LeaderboardScoreboardProps = {
   roundNames: string[];
   totalLabel?: string;
+  showTotal?: boolean;
   rows: ScoreboardRow[];
   emptyMessage?: string;
   onSelectTeam?: (teamId: string) => void;
@@ -32,11 +33,13 @@ function formatRank(rank: number | null): string {
 export default function LeaderboardScoreboard({
   roundNames,
   totalLabel = 'Total',
+  showTotal = true,
   rows,
   emptyMessage = 'No teams yet.',
   onSelectTeam,
 }: LeaderboardScoreboardProps) {
-  const colTemplate = `minmax(48px, 0.55fr) minmax(0, 2.2fr) ${roundNames.map(() => 'minmax(0, 0.85fr)').join(' ')} minmax(0, 0.9fr)`.replace(/\s+/g, ' ');
+  const roundCols = roundNames.map(() => (showTotal ? 'minmax(0, 0.85fr)' : 'minmax(0, 0.95fr)')).join(' ');
+  const colTemplate = `minmax(48px, 0.55fr) minmax(0, 2.2fr) ${roundCols} ${showTotal ? 'minmax(0, 0.9fr)' : ''}`.trim().replace(/\s+/g, ' ');
   const interactive = Boolean(onSelectTeam);
 
   return (
@@ -54,7 +57,9 @@ export default function LeaderboardScoreboard({
                 {name}
               </span>
             ))}
-            <span className="sb-cell sb-col-total" role="columnheader">{totalLabel}</span>
+            {showTotal && (
+              <span className="sb-cell sb-col-total" role="columnheader">{totalLabel}</span>
+            )}
           </div>
 
           {rows.length === 0 ? (
@@ -89,9 +94,11 @@ export default function LeaderboardScoreboard({
                         ) : '—'}
                       </span>
                     ))}
-                    <span className="sb-cell sb-col-total sb-total-num" role="cell">
-                      {row.total !== null && row.total !== undefined ? row.total : '—'}
-                    </span>
+                    {showTotal && (
+                      <span className="sb-cell sb-col-total sb-total-num" role="cell">
+                        {row.total !== null && row.total !== undefined ? row.total : '—'}
+                      </span>
+                    )}
                   </>
                 );
 

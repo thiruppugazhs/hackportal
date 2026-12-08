@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rank,calculate,leaderboardRoster,roundScores,leaderboardSnapshot,leaderboardTable,publishedLeaderboardRounds} from '../lib/ranking.mjs';
+import {
+  rank,
+  calculate,
+  leaderboardRoster,
+  roundScores,
+  leaderboardSnapshot,
+  leaderboardTable,
+  publishedLeaderboardRounds,
+  leaderboardPublishPresets,
+  buildPublishedLeaderboard,
+  parsePublishedLeaderboard,
+} from '../lib/ranking.mjs';
 test('shared ranks for ties',()=>assert.deepEqual(rank([{name:'A',score:90},{name:'B',score:90},{name:'C',score:80}]).map(x=>x.rank),[1,1,3]));
 const teams=[{id:'t',number:1,name:'Team',status:'approved'}],rounds=[{id:'r',name:'Round'}],eligible=[{round_id:'r',team_id:'t'}],assignments=[{round_id:'r',judge_id:'a'},{round_id:'r',judge_id:'b'}];
 const evals=[{round_id:'r',team_id:'t',judge_id:'a',marks:80,submitted:true},{round_id:'r',team_id:'t',judge_id:'b',marks:100,submitted:true}];
@@ -111,4 +122,71 @@ test('leaderboardRoster lists all approved teams and applies admin score edits i
       [null,'Gamma',null,null,null],
     ],
   });
+});
+
+test('leaderboard publish presets and selective round publishing work with and without total',()=>{
+  const threeRounds=[
+    {id:'r1',name:'Round 1',position:1,published:true},
+    {id:'r2',name:'Round 2',position:2,published:true},
+    {id:'r3',name:'Round 3',position:3,published:true},
+  ];
+  const presets=leaderboardPublishPresets(threeRounds);
+  assert.deepEqual(presets.map(p=>p.label),[
+    'Only Round 1',
+    'Only Round 2',
+    'Round 1 and Round 2',
+    'Round 3 Alone',
+    'All',
+  ]);
+
+  const twoTeams=[
+    {id:'t1',number:1,name:'Alpha',status:'approved',avatar:'fox'},
+    {id:'t2',number:2,name:'Beta',status:'approved',avatar:'owl'},
+  ];
+  const overrides=[
+    {round_id:'r1',team_id:'t1',marks:80},{round_id:'r2',team_id:'t1',marks:40},{round_id:'r3',team_id:'t1',marks:95},
+    {round_id:'r1',team_id:'t2',marks:70},{round_id:'r2',team_id:'t2',marks:90},{round_id:'r3',team_id:'t2',marks:60},
+  ];
+
+  // Only Round 1 without Total: Alpha (80) beats Beta (70), no R2/R3 leaked
+  const r1Only=buildPublishedLeaderboard(twoTeams,threeRounds,[],[],[],overrides,{
+    mode:'custom',roundIds:['r1'],includeTotal:false,label:'Round 1',
+  });
+  const parsedR1=parsePublishedLeaderboard(r1Only);
+  assert.equal(parsedR1.includeTotal,false);
+  assert.deepEqual(parsedR1.roundIds,['r1']);
+  assert.deepEqual(parsedR1.entries.map(e=>({name:e.name,rank:e.rank,score:e.score,rounds:e.scores.map(s=>s.round)})),[
+    {name:'Alpha',rank:1,score:80,rounds:['Round 1']},
+    {name:'Beta',rank:2,score:70,rounds:['Round 1']},
+  ]);
+  assert.deepEqual(leaderboardTable(parsedR1.entries,publishedLeaderboardRounds(parsedR1.entries,threeRounds,parsedR1.roundIds),'overall',{includeTotal:false}),{
+    headers:['Rank','Team','Round 1'],
+    rows:[[1,'Alpha',80],[2,'Beta',70]],
+  });
+
+  // Round 1 and Round 2 including Total: Beta (160) beats Alpha (120)
+  const r1r2=buildPublishedLeaderboard(twoTeams,threeRounds,[],[],[],overrides,{
+    mode:'custom',roundIds:['r1','r2'],includeTotal:true,label:'Round 1 and Round 2',
+  });
+  const parsedR1R2=parsePublishedLeaderboard(r1r2);
+  assert.equal(parsedR1R2.includeTotal,true);
+  assert.deepEqual(parsedR1R2.entries.map(e=>({name:e.name,rank:e.rank,score:e.score})),[
+    {name:'Beta',rank:1,score:160},
+    {name:'Alpha',rank:2,score:120},
+  ]);
+
+  // Round 3 Alone: Alpha (95) beats Beta (60)
+  const r3Alone=buildPublishedLeaderboard(twoTeams,threeRounds,[],[],[],overrides,{
+    mode:'custom',roundIds:['r3'],includeTotal:false,label:'Round 3',
+  });
+  assert.deepEqual(r3Alone.entries.map(e=>({name:e.name,rank:e.rank,score:e.score})),[
+    {name:'Alpha',rank:1,score:95},
+    {name:'Beta',rank:2,score:60},
+  ]);
+
+  // Legacy array snapshot remains backward-compatible
+  const legacy=parsePublishedLeaderboard([{rank:1,name:'Alpha',score:215,scores:[]}]);
+  assert.equal(legacy.mode,'all');
+  assert.equal(legacy.includeTotal,true);
+  assert.equal(legacy.entries.length,1);
 });

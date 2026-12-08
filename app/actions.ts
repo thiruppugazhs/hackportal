@@ -3,7 +3,7 @@ import { db,authorize,adminClient,roleHome } from '@/lib/supabase';
 import { redirect } from 'next/navigation';
 import { revalidatePath,revalidateTag } from 'next/cache';
 import { z } from 'zod';
-import { calculate,leaderboardRoster,leaderboardSnapshot } from '@/lib/ranking.mjs';
+import { buildPublishedLeaderboard,calculate,leaderboardRoster,leaderboardSnapshot,parsePublishedLeaderboard } from '@/lib/ranking.mjs';
 import {otpDigest,sendOtp} from '@/lib/email-otp';
 import {deliverRegistrationConfirmation} from '@/lib/registration-confirmation';
 import {recordActivity} from '@/lib/activity';
@@ -287,41 +287,85 @@ export async function deleteAdminRecord(kindInput:string,idInput:string){
   return {error:null};
 }
 
+const leaderboardPublishConfigSchema=z.object({
+  mode:z.enum(['all','custom']).default('all'),
+  roundIds:z.array(z.string().uuid()).default([]),
+  includeTotal:z.boolean().default(true),
+  label:z.string().max(120).nullable().optional(),
+});
+
+async function loadLeaderboardData(client:Awaited<ReturnType<typeof db>>){
+  const tables=['teams','rounds','round_teams','judge_assignments','evaluations','score_overrides'];
+  const [teams,rounds,eligible,assignments,evaluations,overrides]=await Promise.all(tables.map(async table=>{
+    const result=await client.from(table).select('*');
+    fail(result.error);
+    return result.data||[];
+  }));
+  return {teams,rounds,eligible,assignments,evaluations,overrides};
+}
+
 async function syncPublishedLeaderboards(client:Awaited<ReturnType<typeof db>>){
-  const {data:pubs,error}=await client.from('leaderboard_publications').select('scope').eq('published',true);
+  const {data:pubs,error}=await client.from('leaderboard_publications').select('scope,entries').eq('published',true);
   if(error||!pubs?.length) return;
+  const data=await loadLeaderboardData(client);
   for(const pub of pubs){
     const scope=pub.scope;
-    const {rows,rounds}=await leaderboard(client,scope,scope==='overall');
-    const entries=leaderboardSnapshot(rows,rounds,scope);
+    const payload=scope==='overall'
+      ?buildPublishedLeaderboard(
+        data.teams,data.rounds,data.eligible,data.assignments,data.evaluations,data.overrides,
+        parsePublishedLeaderboard(pub.entries),
+      )
+      :leaderboardSnapshot(
+        calculate(data.teams,data.rounds,data.eligible,data.assignments,data.evaluations,data.overrides,scope),
+        data.rounds,
+        scope,
+      );
     await client.from('leaderboard_publications').upsert(
-      {scope,entries,published:true,published_at:new Date().toISOString()},
+      {scope,entries:payload,published:true,published_at:new Date().toISOString()},
       {onConflict:'scope'}
     );
   }
 }
 
-export async function toggleLeaderboardPublication(publish:boolean){
+export async function toggleLeaderboardPublication(
+  publish:boolean,
+  config?:{mode?:'all'|'custom';roundIds?:string[];includeTotal?:boolean;label?:string|null},
+){
   const {client,user}=await authorize('admin');
   const nextPublished=z.boolean().parse(publish);
   if(nextPublished){
-    const {rows,rounds}=await leaderboard(client,'overall',true);
-    const entries=leaderboardSnapshot(rows,rounds,'overall');
+    const parsedConfig=leaderboardPublishConfigSchema.safeParse(config??{});
+    if(!parsedConfig.success) return {ok:false as const,error:'Select valid leaderboard display options.'};
+    const data=await loadLeaderboardData(client);
+    const payload=buildPublishedLeaderboard(
+      data.teams,data.rounds,data.eligible,data.assignments,data.evaluations,data.overrides,
+      parsedConfig.data,
+    );
+    const now=new Date().toISOString();
     const result=await client.from('leaderboard_publications').upsert(
-      {scope:'overall',entries,published:true,published_at:new Date().toISOString()},
+      {scope:'overall',entries:payload,published:true,published_at:now},
       {onConflict:'scope'}
     );
     if(result.error) return {ok:false as const,error:'Could not publish the leaderboard. Try again.'};
-    await recordActivity(user.id,'publish',{target:'overall'});
+    await client.from('leaderboard_publications').update({published:false}).neq('scope','overall').eq('published',true);
+    await recordActivity(user.id,'publish',{target:payload.label||'overall'});
+    revalidatePath('/admin/leaderboard');
+    revalidatePath('/participant/leaderboard');
+    revalidatePath('/admin/dashboard');
+    return {
+      ok:true as const,
+      published:true,
+      config:{mode:payload.mode,roundIds:payload.roundIds,includeTotal:payload.includeTotal,label:payload.label},
+    };
   }else{
     const result=await client.from('leaderboard_publications').update({published:false}).eq('published',true);
     if(result.error) return {ok:false as const,error:'Could not unpublish the leaderboard. Try again.'};
     await recordActivity(user.id,'unpublish',{target:'overall'});
+    revalidatePath('/admin/leaderboard');
+    revalidatePath('/participant/leaderboard');
+    revalidatePath('/admin/dashboard');
+    return {ok:true as const,published:false};
   }
-  revalidatePath('/admin/leaderboard');
-  revalidatePath('/participant/leaderboard');
-  revalidatePath('/admin/dashboard');
-  return {ok:true as const,published:nextPublished};
 }
 
 const scoreUpdateSchema=z.object({
@@ -388,17 +432,16 @@ export async function saveTeamLeaderboardScores(input:{
   return {ok:true as const};
 }
 
-export async function leaderboard(client:Awaited<ReturnType<typeof db>>,scope='overall',includeUnranked=false){
-  const tables=['teams','rounds','round_teams','judge_assignments','evaluations','score_overrides'];
-  const [teams,rounds,eligible,assignments,evaluations,overrides]=await Promise.all(tables.map(async table=>{
-    const result=await client.from(table).select('*');
-    fail(result.error);
-    return result.data||[];
-  }));
+export async function leaderboard(client:Awaited<ReturnType<typeof db>>,scope='overall',includeUnranked=false,roundIds?:string[]){
+  const {teams,rounds,eligible,assignments,evaluations,overrides}=await loadLeaderboardData(client);
+  const filteredRounds=scope==='overall'&&roundIds?.length
+    ?rounds.filter(round=>roundIds.includes(round.id))
+    :rounds;
+  const activeRounds=filteredRounds.length?filteredRounds:rounds;
   const rows=includeUnranked
-    ?leaderboardRoster(teams,rounds,eligible,assignments,evaluations,overrides,scope)
-    :calculate(teams,rounds,eligible,assignments,evaluations,overrides,scope);
-  return {rounds,rows};
+    ?leaderboardRoster(teams,activeRounds,eligible,assignments,evaluations,overrides,scope)
+    :calculate(teams,activeRounds,eligible,assignments,evaluations,overrides,scope);
+  return {rounds:activeRounds,rows};
 }
 
 export type ScannedAttendanceTeam={
