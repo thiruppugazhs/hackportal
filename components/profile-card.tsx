@@ -13,7 +13,6 @@ import {
   Mail,
   Phone,
   Shield,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
 
@@ -89,12 +88,6 @@ export default function ProfileCard({
   const roleLabel = roleLabels[profile.role] ?? 'Participant';
   const initials = getInitials(profile.name);
   const joined = formatJoinDate(profile.created_at);
-  const statusLabel =
-    profile.role === 'participant' && profile.email_verified
-      ? 'Verified'
-      : profile.active !== false
-        ? 'Active'
-        : 'Inactive';
 
   const detailItems: {
     key: string;
@@ -155,25 +148,12 @@ export default function ProfileCard({
     }
   }
 
-  detailItems.push(
-    {
-      key: 'status',
-      label: 'Account status',
-      value:
-        profile.role === 'participant' && profile.email_verified
-          ? 'Active · Email verified'
-          : profile.active !== false
-            ? 'Active'
-            : 'Inactive',
-      Icon: ShieldCheck,
-    },
-    {
-      key: 'joined',
-      label: 'Member since',
-      value: joined,
-      Icon: Calendar,
-    },
-  );
+  detailItems.push({
+    key: 'joined',
+    label: 'Member since',
+    value: joined,
+    Icon: Calendar,
+  });
 
   return (
     <div className="profile-showcase stack">
@@ -186,11 +166,7 @@ export default function ProfileCard({
             </div>
             <div className="profile-identity-copy">
               <h2>{profile.name}</h2>
-              <p className="profile-meta-line">
-                <span>{roleLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span className="profile-status-inline">{statusLabel}</span>
-              </p>
+              <p className="profile-meta-line">{roleLabel}</p>
               <p className="profile-subtitle">
                 {profile.role === 'judge' && (profile.designation || profile.organization)
                   ? [profile.designation, profile.organization].filter(Boolean).join(' · ')
