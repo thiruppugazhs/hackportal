@@ -1,5 +1,5 @@
 'use server';
-import { db,authorize,adminClient } from '@/lib/supabase';
+import { db,authorize,adminClient,roleHome } from '@/lib/supabase';
 import { redirect } from 'next/navigation';
 import { revalidatePath,revalidateTag } from 'next/cache';
 import { z } from 'zod';
@@ -9,12 +9,13 @@ import {deliverRegistrationConfirmation} from '@/lib/registration-confirmation';
 import {recordActivity} from '@/lib/activity';
 import {validateRegistration,registrationError} from '@/lib/registration-validation.mjs';
 import {validateMarks,evaluationError} from '@/lib/evaluation-validation.mjs';
+import {parseTicketInput} from '@/lib/ticket-token.mjs';
 const str=(f:FormData,k:string)=>String(f.get(k)||'').trim();
 const num=(f:FormData,k:string)=>Number(str(f,k));
 const check=(f:FormData,k:string)=>f.get(k)==='on';
 const date=(f:FormData,k:string)=>str(f,k)?new Date(str(f,k)+'+05:30').toISOString():null;
 function fail(error:{message:string}|null){if(error)throw new Error(error.message);}
-export async function login(f:FormData){const c=await db();const {data,error}=await c.auth.signInWithPassword({email:str(f,'email'),password:String(f.get('password')||'')});if(error)redirect('/login?error='+encodeURIComponent(error.message==='fetch failed'?'Unable to connect to Supabase. Check your internet connection and project settings.':error.message));const result=await c.from('profiles').select('role,active,must_change_password,email_verified').eq('id',data.user.id).single();if(result.error||!result.data?.active||(result.data.role==='participant'&&!result.data.email_verified)){await c.auth.signOut();redirect('/login?error='+encodeURIComponent(result.error?'Your account profile is unavailable. Ask the organizer to check the database setup.':'Your account is inactive or email verification is incomplete.'));}await recordActivity(data.user.id,'signed_in');redirect(result.data.role==='admin'&&result.data.must_change_password?'/reset-password':'/'+result.data.role+'/dashboard');}
+export async function login(f:FormData){const c=await db();const {data,error}=await c.auth.signInWithPassword({email:str(f,'email'),password:String(f.get('password')||'')});if(error)redirect('/login?error='+encodeURIComponent(error.message==='fetch failed'?'Unable to connect to Supabase. Check your internet connection and project settings.':error.message));const result=await c.from('profiles').select('role,active,must_change_password,email_verified').eq('id',data.user.id).single();if(result.error||!result.data?.active||(result.data.role==='participant'&&!result.data.email_verified)){await c.auth.signOut();redirect('/login?error='+encodeURIComponent(result.error?'Your account profile is unavailable. Ask the organizer to check the database setup.':'Your account is inactive or email verification is incomplete.'));}await recordActivity(data.user.id,'signed_in');redirect(result.data.role==='admin'&&result.data.must_change_password?'/reset-password':roleHome(result.data.role));}
 export async function requestSignupOtp(f:FormData){const email=z.string().email().safeParse(str(f,'email').toLowerCase());if(!email.success)return {error:'Enter a valid email address'};return sendOtp(email.data,'signup',email.data);}
 export async function signup(f:FormData){
   const parsed=z.object({name:z.string().min(2),email:z.string().email(),phone:z.string().min(7),password:z.string().min(8),otp:z.string().regex(/^\d{6}$/)}).safeParse(Object.fromEntries(f));
@@ -48,10 +49,10 @@ export async function logout(){
 export async function reset(f:FormData){const c=await db();const {error}=await c.auth.resetPasswordForEmail(str(f,'email'),{redirectTo:process.env.NEXT_PUBLIC_SITE_URL+'/auth/callback?next=/reset-password'});if(error)throw new Error(error.message);redirect('/forgot-password?message=Check+your+email');}
 export async function password(f:FormData){const {client,user}=await authorize();const p=z.string().min(8).parse(str(f,'password'));fail((await client.auth.updateUser({password:p})).error);if(process.env.SUPABASE_SERVICE_ROLE_KEY)fail((await adminClient().from('profiles').update({must_change_password:false}).eq('id',user.id)).error);await recordActivity(user.id,'password_changed');redirect('/');}
 export async function register(f:FormData){const {client}=await authorize('participant');let members:unknown;try{members=JSON.parse(str(f,'members'));}catch{return {ok:false as const,error:'Invalid registration details. Please try again.',fields:{}};}const parsed=validateRegistration({name:str(f,'name'),kind:str(f,'kind'),members});if(!parsed.ok)return parsed;const {data,error}=await client.rpc('register_team',{team_name:parsed.data.name,participation:parsed.data.kind,members:parsed.data.members});if(error||!data)return {ok:false as const,error:registrationError(error),fields:{}};revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');return {ok:true as const};}
-export async function requestSelectionOtp(f:FormData){const {client,user,profile}=await authorize('participant');const p=z.string().uuid().safeParse(str(f,'id'));if(!p.success)return {error:'Invalid problem statement'};const [s,t,problem,selected]=await Promise.all([client.from('event_settings').select('selection_open,allow_change').single(),client.from('teams').select('id').eq('owner',user.id).eq('status','approved').maybeSingle(),client.from('problem_statements').select('id,capacity').eq('id',p.data).eq('published',true).maybeSingle(),client.from('problem_selections').select('problem_id').maybeSingle()]);if(!s.data?.selection_open||!t.data||!problem.data)return {error:'Problem selection is unavailable'};if(selected.data&&(selected.data.problem_id===p.data||!s.data.allow_change))return {error:'A problem has already been selected'};const counts=await client.rpc('problem_counts');if(counts.error||Number(counts.data?.find((x:{problem_id:string;selected:number})=>x.problem_id===p.data)?.selected||0)>=problem.data.capacity)return {error:'Problem is full or unavailable'};const sent=await sendOtp(profile.email.toLowerCase(),'selection',user.id+':'+p.data);if(sent.ok)await recordActivity(user.id,'problem_selection_code_requested',{id:p.data});return sent;}
+export async function requestSelectionOtp(f:FormData){const {client,user,profile}=await authorize('participant');const p=z.string().uuid().safeParse(str(f,'id'));if(!p.success)return {error:'Invalid problem statement'};const [s,t,problem,selected]=await Promise.all([client.from('event_settings').select('selection_open,allow_change').single(),client.from('teams').select('id').eq('owner',user.id).eq('status','approved').maybeSingle(),client.from('problem_statements').select('id,capacity').eq('id',p.data).eq('published',true).maybeSingle(),client.from('problem_selections').select('problem_id').maybeSingle()]);if(!s.data?.selection_open||!t.data||!problem.data)return {error:'Problem selection is unavailable'};const attendance=await client.from('team_attendance').select('team_id').eq('team_id',t.data.id).maybeSingle();if(attendance.error||!attendance.data)return {error:'Attendance check-in at the reception desk is required before selecting a problem statement.'};if(selected.data&&(selected.data.problem_id===p.data||!s.data.allow_change))return {error:'A problem has already been selected'};const counts=await client.rpc('problem_counts');if(counts.error||Number(counts.data?.find((x:{problem_id:string;selected:number})=>x.problem_id===p.data)?.selected||0)>=problem.data.capacity)return {error:'Problem is full or unavailable'};const sent=await sendOtp(profile.email.toLowerCase(),'selection',user.id+':'+p.data);if(sent.ok)await recordActivity(user.id,'problem_selection_code_requested',{id:p.data});return sent;}
 export async function choose(f:FormData){const {user,profile}=await authorize('participant');const p=z.string().uuid().safeParse(str(f,'id'));const code=str(f,'otp');if(!p.success||!/^\d{6}$/.test(code))return {error:'Enter a valid six-digit code'};const email=profile.email.toLowerCase();const {data,error}=await adminClient().rpc('select_problem_verified',{u:user.id,p:p.data,d:otpDigest(email,'selection',user.id+':'+p.data,code)});if(error||data!=='ok')return {error:error?'Could not verify selection. Contact the organizer.':String(data)};await recordActivity(user.id,'problem_selected',{id:p.data});revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');return {ok:true};}
 export async function evaluate(f:FormData){const {client,user}=await authorize('judge');const ids=z.object({round:z.string().uuid(),team:z.string().uuid(),mode:z.enum(['draft','submit'])}).safeParse({round:str(f,'round_id'),team:str(f,'team_id'),mode:str(f,'mode')});if(!ids.success)return {ok:false as const,error:'Select a valid assigned round and team.'};const {round,team,mode}=ids.data;const [roundResult,existing]=await Promise.all([client.from('rounds').select('max_marks,evaluation_open,completed').eq('id',round).maybeSingle(),client.from('evaluations').select('submitted').eq('round_id',round).eq('team_id',team).eq('judge_id',user.id).maybeSingle()]);if(roundResult.error||!roundResult.data?.evaluation_open||roundResult.data.completed)return {ok:false as const,error:'Evaluation is closed or unavailable for this round.'};if(existing.error)return {ok:false as const,error:'Unable to load the existing evaluation.'};if(existing.data?.submitted&&mode==='draft')return {ok:false as const,error:'This evaluation is already submitted. Use Update evaluation to change marks.'};const marks=validateMarks(str(f,'marks'),Number(roundResult.data.max_marks));if(!marks.ok)return marks;const result=await client.rpc('save_evaluation',{r:round,t:team,m:marks.marks,feedback:str(f,'remarks'),final:mode==='submit'});if(result.error)return {ok:false as const,error:evaluationError(result.error)};for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/dashboard'])revalidatePath(path);return {ok:true as const,message:mode==='submit'?'Evaluation submitted. Marks have been saved to the admin leaderboard.':'Draft saved. Submit the evaluation to include marks in the leaderboard.'};}
-export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round');try{switch(action){
+export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
 case 'problem':{const value={title:str(f,'title'),category:str(f,'category'),description:str(f,'description'),outcomes:str(f,'outcomes'),reference_url:str(f,'reference_url'),capacity:z.number().int().positive().parse(num(f,'capacity'))};if(id){result=await client.from('problem_statements').update(value).eq('id',id);}
 else{
   const created=await client.from('problem_statements').insert(value).select('id').single();
@@ -93,6 +94,7 @@ case 'eligibility':{const team=str(f,'team_id');const {data}=await client.from('
 case 'remove_assignment':result=await client.from('judge_assignments').delete().eq('round_id',str(f,'round_id')).eq('judge_id',str(f,'judge_id'));break;
 case 'remove_eligibility':result=await client.from('round_teams').delete().eq('round_id',str(f,'round_id')).eq('team_id',str(f,'team_id'));break;
 case 'judge':{const email=z.string().email().parse(str(f,'email'));const service=adminClient();const {data,error}=await service.auth.admin.createUser({email,password:z.string().min(8).parse(str(f,'password')),email_confirm:true,user_metadata:{name:str(f,'name'),phone:str(f,'phone')}});if(error?.code==='email_exists'||error?.code==='user_already_exists')throw new Error('This email already belongs to an account. Use a different email or manage the existing judge.');fail(error);if(!data.user)throw new Error('Judge not created');createdRecordId=data.user.id;result=await service.from('profiles').update({role:'judge',designation:str(f,'designation'),organization:str(f,'organization'),must_change_password:false}).eq('id',data.user.id);break;}
+case 'attendance_marker':{const email=z.string().email().parse(str(f,'email'));const service=adminClient();const {data,error}=await service.auth.admin.createUser({email,password:z.string().min(8).parse(str(f,'password')),email_confirm:true,user_metadata:{name:str(f,'name'),phone:str(f,'phone')}});if(error?.code==='email_exists'||error?.code==='user_already_exists')throw new Error('This email already belongs to an account. Use a different email or manage the existing attendance marker.');fail(error);if(!data.user)throw new Error('Attendance marker not created');createdRecordId=data.user.id;result=await service.from('profiles').update({role:'attendance',must_change_password:false}).eq('id',data.user.id);break;}
 case 'judge_status':result=await client.from('profiles').update({active:check(f,'active')}).eq('id',id).eq('role','judge');break;
 case 'override':{const reason=str(f,'reason');if(reason.length<3)throw new Error('Enter a reason for the score adjustment (at least 3 characters).');const round=z.string().uuid('Select a round.').parse(str(f,'round_id'));const team=z.string().uuid('Select a team.').parse(str(f,'team_id'));const {data:r,error:roundError}=await client.from('rounds').select('max_marks').eq('id',round).single();if(roundError||!r)throw new Error('Select a valid round.');const rawMarks=str(f,'marks');const marks=Number(rawMarks);if(!rawMarks||!Number.isFinite(marks)||marks<0||marks>Number(r.max_marks))throw new Error('Enter a valid score between 0 and '+r.max_marks+'.');result=await client.from('score_overrides').upsert({round_id:round,team_id:team,marks,reason,modified_by:user.id,updated_at:new Date().toISOString()});break;}
 case 'publish': {
@@ -161,6 +163,12 @@ export async function saveAdminToggle(group:string,id:string|undefined,field:str
       result=await client.from('profiles').update({active:value}).eq('id',z.string().uuid().parse(id)).eq('role','judge').select('id').single();
       break;
     }
+    case 'attendance_marker': {
+      section='attendance';
+      z.literal('active').parse(field);
+      result=await client.from('profiles').update({active:value}).eq('id',z.string().uuid().parse(id)).eq('role','attendance').select('id').single();
+      break;
+    }
     default:return {error:'Unsupported switch.'};
   }
 
@@ -174,11 +182,12 @@ export async function saveAdminToggle(group:string,id:string|undefined,field:str
   }
   return {error:null};
 }
-const deleteRecordKind=z.enum(['team','problem','judge','round','announcement']);
+const deleteRecordKind=z.enum(['team','problem','judge','attendance_marker','round','announcement']);
 const deleteTargets={
   team:{table:'teams',section:'teams',blocked:'This team has submissions or scores. You can cancel its registration from View details.'},
   problem:{table:'problem_statements',section:'problem-statements',blocked:'Teams have already selected this problem statement. Their selections are still in place.'},
   judge:{table:'profiles',section:'judges',blocked:'This judge has linked activity that must be retained. Switch the judge to Inactive instead.'},
+  attendance_marker:{table:'profiles',section:'attendance',blocked:'Could not delete this attendance marker. Switch the account to Inactive instead.'},
   round:{table:'rounds',section:'rounds',blocked:'This round has submissions or scores and cannot be deleted.'},
   announcement:{table:'announcements',section:'announcements',blocked:'This announcement is still linked to another record.'},
 };
@@ -201,6 +210,12 @@ export async function deleteAdminRecord(kindInput:string,idInput:string){
 
     const result=await adminClient().auth.admin.deleteUser(id.data,false);
     if(result.error) return {error:'Could not delete the judge account. If it has linked activity, switch it to Inactive instead.'};
+  }else if(kind.data==='attendance_marker'){
+    const profile=await client.from('profiles').select('id').eq('id',id.data).eq('role','attendance').maybeSingle();
+    if(profile.error) return {error:'Could not verify the attendance marker account. Try again.'};
+    if(!profile.data) return {error:'Attendance marker account not found.'};
+    const result=await adminClient().auth.admin.deleteUser(id.data,false);
+    if(result.error) return {error:target.blocked};
   }else{
     if(kind.data==='round'){
       const publication=await client.from('leaderboard_publications').select('id').eq('scope',id.data).eq('published',true).maybeSingle();
@@ -333,4 +348,126 @@ export async function leaderboard(client:Awaited<ReturnType<typeof db>>,scope='o
     ?leaderboardRoster(teams,rounds,eligible,assignments,evaluations,overrides,scope)
     :calculate(teams,rounds,eligible,assignments,evaluations,overrides,scope);
   return {rounds,rows};
+}
+
+export type ScannedAttendanceTeam={
+  id:string;
+  code:string;
+  name:string;
+  kind:string;
+  status:string;
+  createdAt:string;
+  problemTitle:string|null;
+  members:{id:string;name:string;email:string;phone:string;college:string;department:string;year:string;roll:string}[];
+  checkedIn:boolean;
+  checkedInAt:string|null;
+  markedByName:string|null;
+};
+
+export async function lookupAttendanceTicket(rawCode:string):Promise<
+  {ok:true;team:ScannedAttendanceTeam}|{ok:false;error:string}
+>{
+  const {client,profile}=await authorize();
+  if(!['admin','attendance'].includes(profile.role)) return {ok:false,error:'Not authorized.'};
+  let parsed:ReturnType<typeof parseTicketInput>;
+  try{parsed=parseTicketInput(rawCode);}
+  catch{return {ok:false,error:'Ticket verification is not configured on the server.'};}
+  if(!parsed.ok) return {ok:false,error:parsed.error};
+
+  const teamQuery=parsed.kind==='team_id'
+    ?client.from('teams').select('id,number,name,kind,status,created_at').eq('id',parsed.teamId).maybeSingle()
+    :client.from('teams').select('id,number,name,kind,status,created_at').eq('number',parsed.number).maybeSingle();
+  const teamRes=await teamQuery;
+  if(teamRes.error) return {ok:false,error:'Unable to look up registration. Try again.'};
+  if(!teamRes.data) return {ok:false,error:'No team found for this ticket.'};
+  const team=teamRes.data;
+
+  const [membersRes,selectionRes,attendanceRes]=await Promise.all([
+    client.from('team_members').select('id,name,email,phone,college,department,year,roll').eq('team_id',team.id),
+    client.from('problem_selections').select('problem_id').eq('team_id',team.id).maybeSingle(),
+    client.from('team_attendance').select('team_id,checked_in_at,marked_by').eq('team_id',team.id).maybeSingle(),
+  ]);
+  if(attendanceRes.error&&['42P01','PGRST205'].includes(attendanceRes.error.code||'')){
+    return {ok:false,error:'Attendance database migration (011_attendance_and_tickets.sql) has not been applied yet.'};
+  }
+
+  let problemTitle:string|null=null;
+  if(selectionRes.data?.problem_id){
+    const probRes=await client.from('problem_statements').select('title').eq('id',selectionRes.data.problem_id).maybeSingle();
+    problemTitle=probRes.data?.title??null;
+  }
+
+  let markedByName:string|null=null;
+  if(attendanceRes.data?.marked_by){
+    const markerRes=await client.from('profiles').select('name').eq('id',attendanceRes.data.marked_by).maybeSingle();
+    markedByName=markerRes.data?.name??null;
+  }
+
+  return {
+    ok:true,
+    team:{
+      id:team.id,
+      code:'HACK-'+String(team.number).padStart(4,'0'),
+      name:team.name,
+      kind:team.kind,
+      status:team.status,
+      createdAt:team.created_at,
+      problemTitle,
+      members:membersRes.data||[],
+      checkedIn:Boolean(attendanceRes.data),
+      checkedInAt:attendanceRes.data?.checked_in_at??null,
+      markedByName,
+    },
+  };
+}
+
+export async function markTeamAttendance(teamIdInput:string):Promise<
+  {ok:true;alreadyCheckedIn:boolean;checkedInAt:string}|{ok:false;error:string}
+>{
+  const {client,profile,user}=await authorize();
+  if(!['admin','attendance'].includes(profile.role)) return {ok:false,error:'Not authorized.'};
+  const parsed=z.string().uuid().safeParse(teamIdInput);
+  if(!parsed.success) return {ok:false,error:'Invalid team.'};
+  const teamId=parsed.data;
+
+  const teamRes=await client.from('teams').select('id,name,status').eq('id',teamId).maybeSingle();
+  if(teamRes.error||!teamRes.data) return {ok:false,error:'Team not found.'};
+  if(teamRes.data.status!=='approved') return {ok:false,error:'Only approved teams can be checked in.'};
+
+  const existing=await client.from('team_attendance').select('checked_in_at').eq('team_id',teamId).maybeSingle();
+  if(existing.error&&['42P01','PGRST205'].includes(existing.error.code||'')){
+    return {ok:false,error:'Attendance database migration (011_attendance_and_tickets.sql) has not been applied yet.'};
+  }
+  if(existing.data){
+    return {ok:true,alreadyCheckedIn:true,checkedInAt:existing.data.checked_in_at};
+  }
+
+  const now=new Date().toISOString();
+  const inserted=await client.from('team_attendance').insert({team_id:teamId,marked_by:user.id,checked_in_at:now}).select('checked_in_at').single();
+  if(inserted.error?.code==='23505'){
+    const retry=await client.from('team_attendance').select('checked_in_at').eq('team_id',teamId).maybeSingle();
+    return {ok:true,alreadyCheckedIn:true,checkedInAt:retry.data?.checked_in_at||now};
+  }
+  if(inserted.error) return {ok:false,error:'Could not mark attendance. Try again.'};
+
+  await recordActivity(user.id,'attendance_checked_in',{id:teamId,target:teamRes.data.name});
+  for(const path of [
+    '/attendance/attendance','/attendance/teams','/admin/attendance','/admin/teams','/admin/dashboard',
+    '/participant/dashboard','/participant/team','/participant/problem-statements','/participant/rounds','/participant/submissions',
+  ]) revalidatePath(path);
+  return {ok:true,alreadyCheckedIn:false,checkedInAt:inserted.data.checked_in_at};
+}
+
+export async function removeTeamAttendance(teamIdInput:string):Promise<{ok:true}|{ok:false;error:string}>{
+  const {client,user}=await authorize('admin');
+  const parsed=z.string().uuid().safeParse(teamIdInput);
+  if(!parsed.success) return {ok:false,error:'Invalid team.'};
+  const deleted=await client.from('team_attendance').delete().eq('team_id',parsed.data).select('team_id').maybeSingle();
+  if(deleted.error) return {ok:false,error:'Could not remove attendance.'};
+  await recordActivity(user.id,'attendance_removed',{id:parsed.data});
+  for(const path of [
+    '/attendance/attendance','/attendance/teams','/admin/attendance','/admin/teams',
+    '/participant/dashboard','/participant/team','/participant/problem-statements','/participant/rounds','/participant/submissions',
+  ]) revalidatePath(path);
+  return {ok:true};
 }

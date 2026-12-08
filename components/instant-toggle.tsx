@@ -4,7 +4,7 @@ import {useId,useOptimistic,useState,useTransition} from 'react';
 import {saveAdminToggle} from '@/app/actions';
 
 export default function InstantToggle({group,id,field,label,value}:{
-  group:'round'|'settings'|'judge';
+  group:'round'|'settings'|'judge'|'attendance_marker';
   id?:string;
   field:string;
   label:string;

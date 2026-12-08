@@ -12,6 +12,7 @@ import {
   Layers,
   Mail,
   Phone,
+  QrCode,
   Shield,
   Users,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ const roleLabels: Record<string, string> = {
   participant: 'Participant',
   judge: 'Judge',
   admin: 'Organizer',
+  attendance: 'Attendance Marker',
 };
 
 function formatJoinDate(iso?: string | null): string {
@@ -175,7 +177,7 @@ export default function ProfileCard({
             </div>
           </div>
 
-          {profile.role !== 'judge' && (
+          {!['judge', 'attendance'].includes(profile.role) && (
             <div className="profile-hero-actions">
               <Link className="btn secondary" href="/reset-password">
                 <KeyRound size={15} aria-hidden="true" />
@@ -294,6 +296,21 @@ export default function ProfileCard({
                 <Link className="profile-shortcut" href="/judge/evaluations">
                   <ClipboardCheck size={17} aria-hidden="true" />
                   <span>Open evaluations</span>
+                  <ArrowRight size={15} className="profile-shortcut-arrow" aria-hidden="true" />
+                </Link>
+              </>
+            )}
+
+            {profile.role === 'attendance' && (
+              <>
+                <Link className="profile-shortcut" href="/attendance/teams">
+                  <Users size={17} aria-hidden="true" />
+                  <span>Registered teams</span>
+                  <ArrowRight size={15} className="profile-shortcut-arrow" aria-hidden="true" />
+                </Link>
+                <Link className="profile-shortcut" href="/attendance/attendance">
+                  <QrCode size={17} aria-hidden="true" />
+                  <span>QR attendance scanner</span>
                   <ArrowRight size={15} className="profile-shortcut-arrow" aria-hidden="true" />
                 </Link>
               </>

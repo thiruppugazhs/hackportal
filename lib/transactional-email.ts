@@ -1,3 +1,8 @@
+type EmailAttachment = {
+  name: string;
+  content: string;
+};
+
 type TransactionalEmail = {
   email: string;
   subject: string;
@@ -5,6 +10,7 @@ type TransactionalEmail = {
   htmlContent?: string;
   tag?: string;
   idempotencyKey?: string;
+  attachments?: EmailAttachment[];
 };
 
 export function emailConfigured() {
@@ -26,6 +32,7 @@ export async function sendTransactionalEmail(message: TransactionalEmail): Promi
         subject: message.subject,
         textContent: message.textContent,
         htmlContent: message.htmlContent,
+        attachment: message.attachments?.length ? message.attachments : undefined,
         tags: message.tag ? [message.tag] : undefined,
         headers: message.idempotencyKey ? {IdempotencyKey: message.idempotencyKey} : undefined,
       }),

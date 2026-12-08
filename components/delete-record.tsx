@@ -8,6 +8,7 @@ const descriptions={
   team:{label:'team',impact:'The registration, team members, problem selection, and round eligibility will be removed. The participant’s login stays active.'},
   problem:{label:'problem statement',impact:'This removes the problem statement from the portal. Problems already selected by a team are protected.'},
   judge:{label:'judge',impact:'This permanently removes the judge’s login and round assignments. Judges with evaluations can be switched to Inactive.'},
+  attendance_marker:{label:'attendance marker',impact:'This permanently removes the attendance marker’s login. Existing attendance check-ins are retained.'},
   round:{label:'round',impact:'This removes the round and its assignments. Rounds with submissions or scores are protected.'},
   announcement:{label:'announcement',impact:'This removes the announcement and its in-app notification.'},
 };

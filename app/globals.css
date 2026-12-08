@@ -275,6 +275,28 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 @media(max-width:960px){.profile-columns{grid-template-columns:1fr}}
 @media(max-width:680px){.profile-hero-body{padding:0 18px 20px}.profile-identity-copy{padding-top:12px}.profile-stats-strip{grid-template-columns:1fr}.profile-stat:not(:first-child){border-left:0;border-top:1px solid #edf0f6}.profile-detail-list{grid-template-columns:1fr}}
 
+/* Attendance QR scanner & check-in cards */
+.attendance-scanner-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;align-items:start}
+.attendance-scan-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.scanner-viewport{position:relative;width:100%;aspect-ratio:4/3;max-height:340px;border-radius:14px;overflow:hidden;border:1px solid #dce2ed;background:#f4f6fb;display:grid;place-items:center}
+.scanner-viewport.is-live{background:#0f172a}
+.scanner-video{width:100%;height:100%;object-fit:cover;display:none}
+.scanner-viewport.is-live .scanner-video{display:block}
+.scanner-placeholder{display:grid;justify-items:center;gap:10px;padding:24px;text-align:center;color:#63718b}
+.scanner-placeholder p{max-width:30ch;font-size:13px}
+.scanner-frame{position:absolute;width:min(62%,210px);aspect-ratio:1;border:3px solid #ffc107;border-radius:18px;box-shadow:0 0 0 999px rgba(15,23,42,.38);pointer-events:none}
+.scanner-manual-form{display:flex;gap:8px;align-items:center}
+.scanner-manual-form input{flex:1;min-width:0}
+.attendance-team-title{font-size:20px;font-weight:750;color:#18223b}
+.attendance-team-meta{padding:14px 0}
+.attendance-members-table{border:1px solid #e6eaf2;border-radius:11px;box-shadow:none}
+.attendance-members-table td,.attendance-members-table th{padding:10px 12px;font-size:12px}
+.attendance-success-banner{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:10px;background:#e7f9f0;color:#0e7a57;border:1px solid #c3ebd9;font-size:13px;font-weight:600}
+.attendance-gate-notice{border-left:4px solid #ffc107;background:#fffdf4}
+.attendance-gate-notice h3{font-size:15px;color:#18223b}
+@media(max-width:980px){.attendance-scanner-grid{grid-template-columns:1fr}}
+@media(max-width:520px){.scanner-manual-form{flex-direction:column;align-items:stretch}}
+
 :root[data-theme=dark]{
   color-scheme:dark;
   --background:#11151b;--surface:#1b222c;--ink:#eef1f5;--muted:#aeb9c9;--line:#343e4b;
@@ -325,3 +347,9 @@ details summary{cursor:pointer;color:#745000;font-weight:700;list-style:none;dis
 [data-theme=dark] .profile-shortcut{background:#202936;border-color:var(--line);color:var(--ink)}
 [data-theme=dark] .profile-shortcut:hover{background:#2a3545;border-color:#6c5420;color:var(--primary-dark)}
 [data-theme=dark] .profile-shortcut-arrow{color:var(--primary-dark)}
+[data-theme=dark] .scanner-viewport{background:#141a23;border-color:var(--line)}
+[data-theme=dark] .scanner-placeholder{color:var(--muted)}
+[data-theme=dark] .attendance-team-title,[data-theme=dark] .attendance-gate-notice h3{color:var(--ink)}
+[data-theme=dark] .attendance-members-table{border-color:var(--line)}
+[data-theme=dark] .attendance-success-banner{background:#163329;color:#80d9ad;border-color:#265947}
+[data-theme=dark] .attendance-gate-notice{background:#23221a;border-color:var(--line);border-left-color:var(--primary)}

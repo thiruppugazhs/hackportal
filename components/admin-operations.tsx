@@ -16,6 +16,7 @@ type ActivityRow={
 const categories=[
   {id:'admin',label:'Admin'},
   {id:'judge',label:'Judges'},
+  {id:'attendance',label:'Attendance Markers'},
   {id:'participant',label:'Participants'},
 ] as const;
 const actionLabels:Record<string,string>={
@@ -31,6 +32,11 @@ const actionLabels:Record<string,string>={
   remove_assignment:'Judge assignment removed',
   remove_eligibility:'Round eligibility removed',
   judge:'Judge account created',
+  attendance_marker:'Attendance marker created',
+  attendance_checked_in:'Team attendance checked in',
+  attendance_removed:'Team attendance removed',
+  attendance_marker_deleted:'Attendance marker deleted',
+  attendance_marker_switch:'Attendance marker status updated',
   announcement:'Announcement saved',
   publish:'Leaderboard published',
   unpublish:'Leaderboard unpublished',
