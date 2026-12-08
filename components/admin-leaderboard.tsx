@@ -303,7 +303,6 @@ export default function AdminLeaderboard({
         setScoreboardPublished(result.config.publishScoreboard);
         setPodiumEnabled(result.config.podiumEnabled);
         setRevealedPlaces(result.config.revealedPlaces);
-        router.refresh();
       }
     } catch {
       setPublishMode(prev.mode);

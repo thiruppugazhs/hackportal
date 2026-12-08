@@ -2,6 +2,7 @@
 import { db,authorize,adminClient,roleHome } from '@/lib/supabase';
 import { redirect } from 'next/navigation';
 import { revalidatePath,revalidateTag } from 'next/cache';
+import { after } from 'next/server';
 import { z } from 'zod';
 import { buildPublishedLeaderboard,calculate,leaderboardRoster,leaderboardSnapshot,parsePublishedLeaderboard } from '@/lib/ranking.mjs';
 import {otpDigest,sendOtp} from '@/lib/email-otp';
@@ -17,6 +18,13 @@ const num=(f:FormData,k:string)=>Number(str(f,k));
 const check=(f:FormData,k:string)=>f.get(k)==='on';
 const date=(f:FormData,k:string)=>str(f,k)?new Date(str(f,k)+'+05:30').toISOString():null;
 function fail(error:{message:string}|null){if(error)throw new Error(error.message);}
+function runInBackground(task:()=>Promise<unknown>){
+  try{
+    after(async()=>{try{await task();}catch{}});
+  }catch{
+    void task().catch(()=>{});
+  }
+}
 export async function login(f:FormData){const c=await db();const {data,error}=await c.auth.signInWithPassword({email:str(f,'email'),password:String(f.get('password')||'')});if(error)redirect('/login?error='+encodeURIComponent(error.message==='fetch failed'?'Unable to connect to Supabase. Check your internet connection and project settings.':error.message));const result=await c.from('profiles').select('role,active,must_change_password,email_verified').eq('id',data.user.id).single();if(result.error||!result.data?.active||(result.data.role==='participant'&&!result.data.email_verified)){await c.auth.signOut();redirect('/login?error='+encodeURIComponent(result.error?'Your account profile is unavailable. Ask the organizer to check the database setup.':'Your account is inactive or email verification is incomplete.'));}await recordActivity(data.user.id,'signed_in');redirect(result.data.role==='admin'&&result.data.must_change_password?'/reset-password':roleHome(result.data.role));}
 export async function requestSignupOtp(f:FormData){const email=z.string().email().safeParse(str(f,'email').toLowerCase());if(!email.success)return {error:'Enter a valid email address'};return sendOtp(email.data,'signup',email.data);}
 export async function signup(f:FormData){
@@ -91,10 +99,10 @@ export async function updateTeamAvatar(avatarId:string):Promise<{ok:true}|{ok:fa
     return {ok:false,error:'Could not update team avatar. Please try again.'};
   }
   await recordActivity(user.id,'team_avatar_updated',{id:String(res.data||''),target:avatarId});
-  try{
+  runInBackground(async()=>{
     const service=adminClient();
     await syncPublishedLeaderboards(service as unknown as Awaited<ReturnType<typeof db>>);
-  }catch{/* Non-critical if service role is unavailable or no published board exists. */}
+  });
   for(const path of [
     '/participant/team','/participant/dashboard','/participant/profile','/participant/leaderboard',
     '/admin/teams','/admin/leaderboard','/admin/attendance','/attendance/teams','/attendance/attendance','/judge/teams',
@@ -108,9 +116,11 @@ export async function evaluate(f:FormData){
   const ids=z.object({round:z.string().uuid(),team:z.string().uuid(),mode:z.enum(['draft','submit'])}).safeParse({round:str(f,'round_id'),team:str(f,'team_id'),mode:str(f,'mode')});
   if(!ids.success)return {ok:false as const,error:'Select a valid assigned round and team.'};
   const {round,team,mode}=ids.data;
-  const [roundResult,existing]=await Promise.all([
+  const service=adminClient();
+  const [roundResult,existing,others]=await Promise.all([
     client.from('rounds').select('max_marks,evaluation_open,completed,judge_limit').eq('id',round).maybeSingle(),
     client.from('evaluations').select('submitted').eq('round_id',round).eq('team_id',team).eq('judge_id',user.id).maybeSingle(),
+    service.from('evaluations').select('id',{count:'exact',head:true}).eq('round_id',round).eq('team_id',team).eq('submitted',true).neq('judge_id',user.id),
   ]);
   let roundRow:{max_marks:number|string;evaluation_open:boolean;completed:boolean;judge_limit?:number|null}|null=roundResult.data;
   if(roundResult.error&&['42703','PGRST204'].includes(roundResult.error.code||'')){
@@ -125,21 +135,12 @@ export async function evaluate(f:FormData){
   if(existing.data?.submitted&&mode==='draft')return {ok:false as const,error:'This evaluation is already submitted. Use Update evaluation to change marks.'};
   const marks=validateMarks(str(f,'marks'),Number(roundRow.max_marks));
   if(!marks.ok)return marks;
-  if(roundRow.judge_limit&&!existing.data?.submitted){
-    const service=adminClient();
-    const others=await service.from('evaluations')
-      .select('id',{count:'exact',head:true})
-      .eq('round_id',round)
-      .eq('team_id',team)
-      .eq('submitted',true)
-      .neq('judge_id',user.id);
-    if(!others.error&&isJudgeLimitReached({
-      judgeLimit:roundRow.judge_limit,
-      otherSubmittedCount:others.count??0,
-      judgeAlreadySubmitted:Boolean(existing.data?.submitted),
-    })){
-      return {ok:false as const,error:'This team has already been evaluated by the maximum number of judges for this round.'};
-    }
+  if(roundRow.judge_limit&&!existing.data?.submitted&&!others.error&&isJudgeLimitReached({
+    judgeLimit:roundRow.judge_limit,
+    otherSubmittedCount:others.count??0,
+    judgeAlreadySubmitted:Boolean(existing.data?.submitted),
+  })){
+    return {ok:false as const,error:'This team has already been evaluated by the maximum number of judges for this round.'};
   }
   const result=await client.rpc('save_evaluation',{r:round,t:team,m:marks.marks,feedback:str(f,'remarks'),final:mode==='submit'});
   if(result.error)return {ok:false as const,error:evaluationError(result.error)};
@@ -246,7 +247,7 @@ case 'announcement': {
 }
 case 'settings':{const value:Record<string,string|number|boolean|null>={};for(const key of ['name','tagline','description','venue','email','timezone','rules','prizes','sponsors','timeline','faq'])value[key]=str(f,key);for(const key of ['registration_start','registration_end','event_date'])value[key]=date(f,key);value.min_team=num(f,'min_team');value.max_team=num(f,'max_team');result=await client.from('event_settings').update(value).eq('id',true);break;}
 case 'delete':{const table=z.enum(['problem_statements','rounds','announcements']).parse(str(f,'table'));result=await client.from(table).delete().eq('id',id);break;}
-default:throw new Error('Unknown action');}fail(result.error);await recordActivity(user.id,action,{id:createdRecordId||id||str(f,'round_id')||str(f,'team_id'),target:str(f,'title')||str(f,'name')||str(f,'scope')||undefined,status:action==='registration'?str(f,'status'):undefined});if(action==='round'||action==='round_judge_limit'||action==='assignment'||action==='remove_assignment'){await syncPublishedLeaderboards(client);}}catch(e){const message=e instanceof z.ZodError?(e.issues[0]?.message||'Please check the entered details.'):e instanceof Error?e.message:'Unable to save changes. Please try again.';redirect('/admin/'+section+'?error='+encodeURIComponent(message.slice(0,240))+(addingRecord?'&add=1':''));}revalidatePath('/admin/'+section);if(section==='rounds'){for(const p of ['/admin/evaluations','/admin/leaderboard','/participant/leaderboard','/judge/rounds','/judge/evaluations','/judge/submissions','/judge/dashboard'])revalidatePath(p);}if(section==='leaderboard')revalidatePath('/participant/leaderboard');if(section==='problem-statements'){revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');}if(action==='registration'){revalidatePath('/admin/teams');revalidatePath('/admin/registrations');revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');}if(action==='settings'){revalidateTag('public-event-settings');revalidatePath('/');}revalidatePath('/admin/dashboard');
+default:throw new Error('Unknown action');}fail(result.error);await recordActivity(user.id,action,{id:createdRecordId||id||str(f,'round_id')||str(f,'team_id'),target:str(f,'title')||str(f,'name')||str(f,'scope')||undefined,status:action==='registration'?str(f,'status'):undefined});if(action==='round'||action==='round_judge_limit'||action==='assignment'||action==='remove_assignment'){runInBackground(async()=>{await syncPublishedLeaderboards(adminClient() as unknown as Awaited<ReturnType<typeof db>>);});}}catch(e){const message=e instanceof z.ZodError?(e.issues[0]?.message||'Please check the entered details.'):e instanceof Error?e.message:'Unable to save changes. Please try again.';redirect('/admin/'+section+'?error='+encodeURIComponent(message.slice(0,240))+(addingRecord?'&add=1':''));}revalidatePath('/admin/'+section);if(section==='rounds'){for(const p of ['/admin/evaluations','/admin/leaderboard','/participant/leaderboard','/judge/rounds','/judge/evaluations','/judge/submissions','/judge/dashboard'])revalidatePath(p);}if(section==='leaderboard')revalidatePath('/participant/leaderboard');if(section==='problem-statements'){revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');}if(action==='registration'){revalidatePath('/admin/teams');revalidatePath('/admin/registrations');revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');}if(action==='settings'){revalidateTag('public-event-settings');revalidatePath('/');}revalidatePath('/admin/dashboard');
 if(sendRegistrationConfirmation){
   try{await deliverRegistrationConfirmation(id);}
   catch{
@@ -370,8 +371,21 @@ const leaderboardPublishConfigSchema=z.object({
 });
 
 async function loadLeaderboardData(client:Awaited<ReturnType<typeof db>>){
-  const tables=['teams','rounds','round_teams','judge_assignments','evaluations','score_overrides'];
-  const [teams,rounds,eligible,assignments,evaluations,overrides]=await Promise.all(tables.map(async table=>{
+  const requested=['teams','rounds','round_teams','judge_assignments','evaluations','score_overrides'];
+  const snapshot=await client.rpc('workspace_snapshot',{requested,include_problem_counts:false});
+  if(!snapshot.error&&snapshot.data?.tables){
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const t=snapshot.data.tables as Record<string,any[]>;
+    return {
+      teams:t.teams||[],
+      rounds:t.rounds||[],
+      eligible:t.round_teams||[],
+      assignments:t.judge_assignments||[],
+      evaluations:t.evaluations||[],
+      overrides:t.score_overrides||[],
+    };
+  }
+  const [teams,rounds,eligible,assignments,evaluations,overrides]=await Promise.all(requested.map(async table=>{
     const result=await client.from(table).select('*');
     fail(result.error);
     return result.data||[];
@@ -383,7 +397,7 @@ async function syncPublishedLeaderboards(client:Awaited<ReturnType<typeof db>>){
   const {data:pubs,error}=await client.from('leaderboard_publications').select('scope,entries').eq('published',true);
   if(error||!pubs?.length) return;
   const data=await loadLeaderboardData(client);
-  for(const pub of pubs){
+  await Promise.all(pubs.map(async pub=>{
     const scope=pub.scope;
     const payload=scope==='overall'
       ?buildPublishedLeaderboard(
@@ -399,7 +413,7 @@ async function syncPublishedLeaderboards(client:Awaited<ReturnType<typeof db>>){
       {scope,entries:payload,published:true,published_at:new Date().toISOString()},
       {onConflict:'scope'}
     );
-  }
+  }));
 }
 
 export async function toggleLeaderboardPublication(
@@ -441,7 +455,9 @@ export async function toggleLeaderboardPublication(
     {onConflict:'scope'}
   );
   if(result.error) return {ok:false as const,error:'Could not update leaderboard publication. Try again.'};
-  await client.from('leaderboard_publications').update({published:false}).neq('scope','overall').eq('published',true);
+  runInBackground(async()=>{
+    await adminClient().from('leaderboard_publications').update({published:false}).neq('scope','overall').eq('published',true);
+  });
   await recordActivity(user.id,anyPublished?'publish':'unpublish',{target:payload.label||'overall'});
   revalidatePath('/admin/leaderboard');
   revalidatePath('/participant/leaderboard');
@@ -508,17 +524,17 @@ export async function saveTeamLeaderboardScores(input:{
     });
   }
 
-  if(toUpsert.length){
-    const upserted=await client.from('score_overrides').upsert(toUpsert);
-    if(upserted.error) return {ok:false as const,error:'Could not save score changes. Try again.'};
-  }
-  if(toDelete.length){
-    const deleted=await client.from('score_overrides').delete().eq('team_id',teamId).in('round_id',toDelete);
-    if(deleted.error) return {ok:false as const,error:'Could not reset score overrides. Try again.'};
-  }
+  const [upserted,deleted]=await Promise.all([
+    toUpsert.length?client.from('score_overrides').upsert(toUpsert):Promise.resolve({error:null}),
+    toDelete.length?client.from('score_overrides').delete().eq('team_id',teamId).in('round_id',toDelete):Promise.resolve({error:null}),
+  ]);
+  if(upserted.error) return {ok:false as const,error:'Could not save score changes. Try again.'};
+  if(deleted.error) return {ok:false as const,error:'Could not reset score overrides. Try again.'};
 
   await recordActivity(user.id,'override',{id:teamId,target:teamResult.data.name});
-  await syncPublishedLeaderboards(client);
+  runInBackground(async()=>{
+    await syncPublishedLeaderboards(adminClient() as unknown as Awaited<ReturnType<typeof db>>);
+  });
   revalidatePath('/admin/leaderboard');
   revalidatePath('/participant/leaderboard');
   revalidatePath('/admin/dashboard');

@@ -9,7 +9,7 @@ import {navigation} from '@/lib/navigation';
 import Registration from '@/components/registration';
 import Submission from '@/components/submission';
 import {SelectionForm} from '@/components/otp-forms';
-import {leaderboardRoster,orderRounds,roundScores,publishedLeaderboardRounds,parsePublishedLeaderboard,type LeaderboardEntry} from '@/lib/ranking.mjs';
+import {leaderboardRoster,orderRounds,roundScores,parsePublishedLeaderboard} from '@/lib/ranking.mjs';
 import {loadWorkspaceData} from '@/lib/workspace-data';
 import PendingButton from '@/components/pending-button';
 import JudgeEvaluation from '@/components/judge-evaluation';
@@ -19,9 +19,8 @@ import InstantToggle from '@/components/instant-toggle';
 import DeleteRecord from '@/components/delete-record';
 import AdminLeaderboard from '@/components/admin-leaderboard';
 import AdminFeedbackAnalytics from '@/components/admin-feedback-analytics';
+import ParticipantLeaderboardLive,{type PublishedBoardRow} from '@/components/participant-leaderboard-live';
 import type {DifficultyLevel} from '@/lib/feedback.mjs';
-import LeaderboardPodium,{type PodiumEntry} from '@/components/leaderboard-podium';
-import LeaderboardScoreboard,{type ScoreboardRow} from '@/components/leaderboard-scoreboard';
 import ProfileCard from '@/components/profile-card';
 import AttendanceScanner from '@/components/attendance-scanner';
 import UndoAttendance from '@/components/undo-attendance';
@@ -88,12 +87,21 @@ if(section==='profile'){
   return <ProfileCard profile={profile}/>;
 }
 if(role==='admin'&&section==='system-health')return <SystemHealth client={client}/>;
-const {results,counts}=await loadWorkspaceData(client,role,section);const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles,attendanceRecords,roundFeedbacks]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const attendanceMarkers=profiles.filter(p=>p.role==='attendance');const attendanceByTeam=new Map((attendanceRecords||[]).map((a:Row)=>[a.team_id,a]));const profileName=(id?:string|null)=>profiles.find(p=>p.id===id)?.name||'—';const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
-let myAttendance:Row|null=null;
-if(role==='participant'&&team&&['dashboard','team','problem-statements','rounds','submissions'].includes(section)){
-  const attRes=await client.from('team_attendance').select('team_id,checked_in_at').eq('team_id',team.id).maybeSingle();
-  if(!attRes.error&&attRes.data) myAttendance=attRes.data;
-}
+const needsParticipantAttendance=role==='participant'&&['dashboard','team','problem-statements','rounds','submissions'].includes(section);
+const needsJudgeEvalCounts=role==='judge'&&['dashboard','submissions','evaluations'].includes(section);
+const [{results,counts},attLookup,judgeEvalCountsLookup]=await Promise.all([
+  loadWorkspaceData(client,role,section),
+  needsParticipantAttendance
+    ?client.from('team_attendance').select('team_id,checked_in_at').limit(1)
+    :Promise.resolve({data:null,error:null}),
+  needsJudgeEvalCounts
+    ?client.rpc('round_evaluation_counts')
+    :Promise.resolve({data:null,error:null}),
+]);
+const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles,attendanceRecords,roundFeedbacks]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const attendanceMarkers=profiles.filter(p=>p.role==='attendance');const attendanceByTeam=new Map((attendanceRecords||[]).map((a:Row)=>[a.team_id,a]));const profileName=(id?:string|null)=>profiles.find(p=>p.id===id)?.name||'—';const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
+const myAttendance:Row|null=needsParticipantAttendance&&team&&!attLookup.error&&Array.isArray(attLookup.data)
+  ?(attLookup.data.find((a:Row)=>a.team_id===team.id)??null)
+  :null;
 const isCheckedIn=Boolean(myAttendance);
 const attendanceGateNotice=role==='participant'&&team?.status==='approved'&&!isCheckedIn?(
   <section className="card attendance-gate-notice" role="status">
@@ -624,67 +632,17 @@ case 'submissions':body=<>{participantTeamBanner}{attendanceGateNotice}<RecordsT
         </RecordDialog>]};
   })}/></>;break;
 case 'leaderboard': {
-  const publishedBoards=pubs.filter(publication=>publication.published);
-  const renderedBoards=publishedBoards.flatMap(publication=>{
-    const parsed=parsePublishedLeaderboard(publication.entries);
-    const showPodium=publication.scope==='overall'?parsed.podiumEnabled:parsed.entries.length>0;
-    const showScoreboard=publication.scope==='overall'?parsed.publishScoreboard:true;
-    if(!showPodium&&!showScoreboard) return [];
-
-    const entries=parsed.entries as (LeaderboardEntry & {id?:string;number?:number;avatar?:string|null})[];
-    const columns=publishedLeaderboardRounds(entries,rounds,parsed.roundIds);
-    const orderedColumns=publication.scope==='overall'?orderRounds(columns):[];
-    const showTotal=publication.scope==='overall'?parsed.includeTotal:true;
-    const heading=publication.scope==='overall'
-      ?(parsed.mode==='custom'&&parsed.label?parsed.label:'Overall rankings')
-      :roundName(publication.scope);
-    const podiumTitle=publication.scope==='overall'
-      ?(parsed.mode==='custom'&&parsed.label?`${parsed.label} Leaders`:'Top Three')
-      :`${roundName(publication.scope)} Leaders`;
-    const podiumEntries:PodiumEntry[]=parsed.podiumEntries.map((entry,idx)=>({
-      slot:entry.slot,
-      id:entry.id||`${publication.id}-podium-${entry.slot}-${idx}`,
-      name:entry.name,
-      code:entry.number!==undefined?'HACK-'+String(entry.number).padStart(4,'0'):undefined,
-      avatar:entry.avatar??null,
-      rank:entry.rank??entry.slot,
-      total:entry.score??0,
-    }));
-    const scoreboardRows:ScoreboardRow[]=entries.map((entry,idx)=>{
-      const finalized=new Map((entry.scores??[]).filter(sc=>sc.complete).map(sc=>[sc.round_id,sc.score]));
-      return {
-        id:entry.id||`${publication.id}-row-${idx}`,
-        rank:entry.rank,
-        name:entry.name,
-        code:entry.number!==undefined?'HACK-'+String(entry.number).padStart(4,'0'):undefined,
-        avatar:entry.avatar??null,
-        scores:orderedColumns.map(col=>({value:finalized.get(col.id)??null})),
-        total:entry.score,
-      };
-    });
-    return [<section className="stack" key={publication.id}>
-      <div className="row">
-        <h2>{heading}</h2>
-      </div>
-      {showPodium&&(
-        <LeaderboardPodium
-          entries={podiumEntries}
-          revealedPlaces={publication.scope==='overall'?parsed.revealedPlaces:undefined}
-          title={podiumTitle}
-        />
-      )}
-      {showScoreboard&&(
-        <LeaderboardScoreboard
-          roundNames={orderedColumns.map(col=>col.name)}
-          totalLabel={publication.scope==='overall'?'Total':'Round score'}
-          showTotal={showTotal}
-          rows={scoreboardRows}
-          emptyMessage="No rankings published yet."
-        />
-      )}
-    </section>];
-  });
-  body=<>{renderedBoards}{!renderedBoards.length&&empty('Leaderboard has not been published yet.')}</>;
+  const initialPublications=(pubs as Row[])
+    .filter(publication=>publication.published)
+    .map(publication=>({
+      id:String(publication.id),
+      scope:String(publication.scope||'overall'),
+      published:Boolean(publication.published),
+      published_at:publication.published_at??null,
+      entries:publication.entries,
+    })) as PublishedBoardRow[];
+  const roundMeta=rounds.map(r=>({id:String(r.id),name:String(r.name),position:Number(r.position??0)}));
+  body=<ParticipantLeaderboardLive initialPublications={initialPublications} rounds={roundMeta}/>;
   break;
 }
 case 'announcements':body=announcementsView;break;
@@ -725,10 +683,9 @@ case 'attendance': {
 }
 else {
 const submittedCountByRoundTeam=new Map<string,number>();
-if(['dashboard','submissions','evaluations'].includes(section)&&rounds.length){
-  const rpcCounts=await client.rpc('round_evaluation_counts');
-  if(!rpcCounts.error&&Array.isArray(rpcCounts.data)){
-    for(const item of rpcCounts.data as {round_id:string;team_id:string;submitted_count:number|string}[]){
+if(needsJudgeEvalCounts&&rounds.length){
+  if(!judgeEvalCountsLookup.error&&Array.isArray(judgeEvalCountsLookup.data)){
+    for(const item of judgeEvalCountsLookup.data as {round_id:string;team_id:string;submitted_count:number|string}[]){
       submittedCountByRoundTeam.set(`${item.round_id}:${item.team_id}`,Number(item.submitted_count||0));
     }
   }else{

@@ -137,7 +137,7 @@ export default function MandatoryFeedbackGate({
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         if (!disposed) void checkPending();
-      }, 300);
+      }, 100);
     };
 
     const channel = client
