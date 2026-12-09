@@ -6,9 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Inbox,
-  LifeBuoy,
   Loader2,
-  Mail,
   MessageSquare,
   RotateCcw,
   Search,
@@ -253,12 +251,23 @@ function TicketThread({
   );
 }
 
+function getInitials(name: string): string {
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') || 'A'
+  );
+}
+
 export function ParticipantSupportCenter({
   tickets,
-  contactEmail,
+  adminContact,
 }: {
   tickets: SupportTicketItem[];
-  contactEmail?: string | null;
+  adminContact?: {name: string; avatarUrl: string | null} | null;
 }) {
   const router = useRouter();
   const [category, setCategory] = useState('general');
@@ -268,6 +277,14 @@ export function ParticipantSupportCenter({
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [isSubmitting, startSubmitting] = useTransition();
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(tickets[0]?.id ?? null);
+
+  const adminName = adminContact?.name?.trim() || '';
+  const contactHeading = adminName
+    ? /^admin\b/i.test(adminName)
+      ? `Contact ${adminName}`
+      : `Contact Admin ${adminName}`
+    : 'Contact Admin';
+  const adminAvatarUrl = adminContact?.avatarUrl ?? null;
 
   const activeTicket = useMemo(() => {
     if (!tickets.length) return null;
@@ -289,7 +306,7 @@ export function ParticipantSupportCenter({
       setMessage('');
       setCategory('general');
       setSelectedTicketId(res.ticketId);
-      setFormNotice('Your message has been sent to the admin team.');
+      setFormNotice('Your message has been sent to the admin.');
       router.refresh();
     });
   };
@@ -298,11 +315,16 @@ export function ParticipantSupportCenter({
     <div className="support-participant-grid">
       <section className="card support-compose-card stack">
         <div className="support-card-head">
-          <span className="support-card-icon" aria-hidden="true">
-            <LifeBuoy size={19} />
+          <span className="support-admin-avatar" aria-hidden="true">
+            {adminAvatarUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={adminAvatarUrl} alt="" className="avatar-img" />
+            ) : (
+              getInitials(adminName || 'Admin')
+            )}
           </span>
           <div>
-            <h2>Contact admin</h2>
+            <h2>{contactHeading}</h2>
             <p className="muted">Need help with registration, rounds, submissions, or judging? Send a message directly to the admin.</p>
           </div>
         </div>
@@ -382,16 +404,6 @@ export function ParticipantSupportCenter({
             )}
           </button>
         </form>
-
-        {contactEmail && (
-          <div className="support-direct-email">
-            <Mail size={15} aria-hidden="true" />
-            <span>
-              Event helpdesk email:{' '}
-              <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
-            </span>
-          </div>
-        )}
       </section>
 
       <section className="card support-history-card stack">
@@ -483,36 +495,8 @@ export function AdminSupportInbox({tickets}: {tickets: SupportTicketItem[]}) {
   }, [filtered, selectedId]);
 
   return (
-    <div className="stack">
-      <div className="metrics">
-        <div className="metric">
-          <div className="metric-copy">
-            <strong>{counts.open}</strong>
-            <span>Awaiting reply</span>
-          </div>
-        </div>
-        <div className="metric">
-          <div className="metric-copy">
-            <strong>{counts.replied}</strong>
-            <span>Replied</span>
-          </div>
-        </div>
-        <div className="metric">
-          <div className="metric-copy">
-            <strong>{counts.resolved}</strong>
-            <span>Resolved</span>
-          </div>
-        </div>
-        <div className="metric">
-          <div className="metric-copy">
-            <strong>{counts.total}</strong>
-            <span>Total requests</span>
-          </div>
-        </div>
-      </div>
-
-      <section className="card support-inbox-card">
-        <div className="support-inbox-toolbar">
+    <section className="card support-inbox-card">
+      <div className="support-inbox-toolbar">
           <div className="support-filter-tabs" role="tablist" aria-label="Filter support requests by status">
             {(
               [
@@ -606,7 +590,6 @@ export function AdminSupportInbox({tickets}: {tickets: SupportTicketItem[]}) {
             </div>
           </div>
         )}
-      </section>
-    </div>
+    </section>
   );
 }
