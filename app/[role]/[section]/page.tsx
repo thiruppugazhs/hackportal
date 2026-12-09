@@ -710,29 +710,18 @@ case 'support': {
   const myTicketsRaw=((supportTickets||[]) as Row[]).filter(t=>t.participant_id===user.id);
   const myTicketIds=new Set(myTicketsRaw.map(t=>t.id));
   const myMessagesRaw=((supportMessages||[]) as Row[]).filter(m=>myTicketIds.has(m.ticket_id));
-  const service=adminClient();
-  let primaryAdmin:{name:string;avatarUrl:string|null}|null=null;
-  const adminProfilesRes=await service.from('profiles').select('id,name,avatar_url').eq('role','admin').eq('active',true).order('created_at',{ascending:true});
+  const adminSenderIds=[...new Set(myMessagesRaw.filter(m=>m.sender_role==='admin'&&m.sender_id).map(m=>String(m.sender_id)))];
   const adminSenderMap=new Map<string,{name:string;avatar_url:string|null}>();
-  if(adminProfilesRes.error){
-    const fallbackRes=await service.from('profiles').select('id,name').eq('role','admin').eq('active',true).order('created_at',{ascending:true});
-    if(!fallbackRes.error&&fallbackRes.data){
-      for(const p of fallbackRes.data){
-        adminSenderMap.set(String(p.id),{name:String(p.name||'Admin'),avatar_url:null});
+  if(adminSenderIds.length){
+    const service=adminClient();
+    const adminProfilesRes=await service.from('profiles').select('id,name,avatar_url').in('id',adminSenderIds);
+    if(adminProfilesRes.error){
+      const fallbackRes=await service.from('profiles').select('id,name').in('id',adminSenderIds);
+      if(!fallbackRes.error&&fallbackRes.data){
+        for(const p of fallbackRes.data) adminSenderMap.set(String(p.id),{name:String(p.name||'Admin'),avatar_url:null});
       }
-      if(fallbackRes.data[0]){
-        primaryAdmin={name:String(fallbackRes.data[0].name||'Admin'),avatarUrl:null};
-      }
-    }
-  }else if(adminProfilesRes.data){
-    for(const p of adminProfilesRes.data){
-      adminSenderMap.set(String(p.id),{name:String(p.name||'Admin'),avatar_url:(p.avatar_url as string|null)??null});
-    }
-    if(adminProfilesRes.data[0]){
-      primaryAdmin={
-        name:String(adminProfilesRes.data[0].name||'Admin'),
-        avatarUrl:(adminProfilesRes.data[0].avatar_url as string|null)??null,
-      };
+    }else if(adminProfilesRes.data){
+      for(const p of adminProfilesRes.data) adminSenderMap.set(String(p.id),{name:String(p.name||'Admin'),avatar_url:(p.avatar_url as string|null)??null});
     }
   }
   const messagesByTicket=new Map<string,Row[]>();
@@ -777,7 +766,7 @@ case 'support': {
         messages:msgs,
       };
     });
-  body=<ParticipantSupportCenter tickets={ticketItems} adminContact={primaryAdmin}/>;
+  body=<ParticipantSupportCenter tickets={ticketItems}/>;
   break;
 }
 }

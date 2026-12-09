@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Inbox,
+  LifeBuoy,
   Loader2,
   MessageSquare,
   RotateCcw,
@@ -251,23 +252,10 @@ function TicketThread({
   );
 }
 
-function getInitials(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() || '')
-      .join('') || 'A'
-  );
-}
-
 export function ParticipantSupportCenter({
   tickets,
-  adminContact,
 }: {
   tickets: SupportTicketItem[];
-  adminContact?: {name: string; avatarUrl: string | null} | null;
 }) {
   const router = useRouter();
   const [category, setCategory] = useState('general');
@@ -277,14 +265,6 @@ export function ParticipantSupportCenter({
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [isSubmitting, startSubmitting] = useTransition();
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(tickets[0]?.id ?? null);
-
-  const adminName = adminContact?.name?.trim() || '';
-  const contactHeading = adminName
-    ? /^admin\b/i.test(adminName)
-      ? `Contact ${adminName}`
-      : `Contact Admin ${adminName}`
-    : 'Contact Admin';
-  const adminAvatarUrl = adminContact?.avatarUrl ?? null;
 
   const activeTicket = useMemo(() => {
     if (!tickets.length) return null;
@@ -306,7 +286,7 @@ export function ParticipantSupportCenter({
       setMessage('');
       setCategory('general');
       setSelectedTicketId(res.ticketId);
-      setFormNotice('Your message has been sent to the admin.');
+      setFormNotice('Your message has been sent to the admin team.');
       router.refresh();
     });
   };
@@ -315,16 +295,11 @@ export function ParticipantSupportCenter({
     <div className="support-participant-grid">
       <section className="card support-compose-card stack">
         <div className="support-card-head">
-          <span className="support-admin-avatar" aria-hidden="true">
-            {adminAvatarUrl ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={adminAvatarUrl} alt="" className="avatar-img" />
-            ) : (
-              getInitials(adminName || 'Admin')
-            )}
+          <span className="support-card-icon" aria-hidden="true">
+            <LifeBuoy size={19} />
           </span>
           <div>
-            <h2>{contactHeading}</h2>
+            <h2>Contact admin</h2>
             <p className="muted">Need help with registration, rounds, submissions, or judging? Send a message directly to the admin.</p>
           </div>
         </div>

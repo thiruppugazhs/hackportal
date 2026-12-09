@@ -975,6 +975,5 @@ export async function updateAdminProfile(f:FormData):Promise<{ok:true;name:strin
   revalidatePath('/admin','layout');
   revalidatePath('/admin/profile');
   revalidatePath('/admin/dashboard');
-  revalidatePath('/participant/support');
   return {ok:true,name:nextName,avatarUrl:nextAvatarUrl};
 }
