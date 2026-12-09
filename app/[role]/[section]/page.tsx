@@ -19,8 +19,10 @@ import InstantToggle from '@/components/instant-toggle';
 import DeleteRecord from '@/components/delete-record';
 import AdminLeaderboard from '@/components/admin-leaderboard';
 import AdminFeedbackAnalytics from '@/components/admin-feedback-analytics';
+import {AdminSupportInbox,ParticipantSupportCenter,type SupportTicketItem} from '@/components/support-center';
 import ParticipantLeaderboardLive,{type PublishedBoardRow} from '@/components/participant-leaderboard-live';
 import type {DifficultyLevel} from '@/lib/feedback.mjs';
+import type {SupportStatus} from '@/lib/support.mjs';
 import ProfileCard from '@/components/profile-card';
 import AttendanceScanner from '@/components/attendance-scanner';
 import UndoAttendance from '@/components/undo-attendance';
@@ -102,7 +104,7 @@ const [{results,counts},attLookup,participantTeamLookup,judgeEvalCountsLookup]=a
     ?client.rpc('round_evaluation_counts')
     :Promise.resolve({data:null,error:null}),
 ]);
-const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles,attendanceRecords,roundFeedbacks]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const attendanceMarkers=profiles.filter(p=>p.role==='attendance');const attendanceByTeam=new Map((attendanceRecords||[]).map((a:Row)=>[a.team_id,a]));const profileName=(id?:string|null)=>profiles.find(p=>p.id===id)?.name||'—';const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
+const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles,attendanceRecords,roundFeedbacks,supportTickets,supportMessages]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const attendanceMarkers=profiles.filter(p=>p.role==='attendance');const attendanceByTeam=new Map((attendanceRecords||[]).map((a:Row)=>[a.team_id,a]));const profileName=(id?:string|null)=>profiles.find(p=>p.id===id)?.name||'—';const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
 const myAttendance:Row|null=needsParticipantAttendance&&team&&!attLookup.error&&Array.isArray(attLookup.data)
   ?(attLookup.data.find((a:Row)=>a.team_id===team.id)??null)
   :null;
@@ -593,6 +595,57 @@ case 'feedbacks': {
   />;
   break;
 }
+case 'support': {
+  const profileById=new Map(profiles.map(p=>[p.id,p]));
+  const teamById=new Map(teams.map(t=>[t.id,t]));
+  const teamByOwner=new Map(teams.map(t=>[t.owner,t]));
+  const messagesByTicket=new Map<string,Row[]>();
+  for(const m of (supportMessages||[]) as Row[]){
+    const bucket=messagesByTicket.get(m.ticket_id)??[];
+    bucket.push(m);
+    messagesByTicket.set(m.ticket_id,bucket);
+  }
+  const ticketItems:SupportTicketItem[]=((supportTickets||[]) as Row[])
+    .slice()
+    .sort((a,b)=>Date.parse(b.updated_at||b.created_at)-Date.parse(a.updated_at||a.created_at))
+    .map(t=>{
+      const participantProfile=profileById.get(t.participant_id);
+      const tRow=(t.team_id?teamById.get(t.team_id):null)??teamByOwner.get(t.participant_id)??null;
+      const msgs=(messagesByTicket.get(t.id)||[])
+        .slice()
+        .sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at))
+        .map(m=>{
+          const senderProfile=profileById.get(m.sender_id);
+          const senderRole=m.sender_role==='admin'?'admin':'participant';
+          return {
+            id:String(m.id),
+            senderRole:senderRole as 'admin'|'participant',
+            senderName:senderProfile?.name||(senderRole==='admin'?'Admin':'Participant'),
+            senderAvatar:senderRole==='admin'?(senderProfile?.avatar_url??null):null,
+            body:String(m.body||''),
+            createdAt:String(m.created_at||''),
+            createdLabel:shown(m.created_at,s.timezone),
+          };
+        });
+      return {
+        id:String(t.id),
+        subject:String(t.subject||'Support request'),
+        category:String(t.category||'general'),
+        status:(t.status==='replied'||t.status==='resolved'?t.status:'open') as SupportStatus,
+        createdAt:String(t.created_at||''),
+        updatedAt:String(t.updated_at||t.created_at||''),
+        updatedLabel:shown(t.updated_at||t.created_at,s.timezone),
+        participantName:participantProfile?.name||'Participant',
+        participantEmail:participantProfile?.email||'',
+        teamName:tRow?.name??null,
+        teamCode:tRow?code(tRow):null,
+        teamAvatar:tRow?.avatar??null,
+        messages:msgs,
+      };
+    });
+  body=<AdminSupportInbox tickets={ticketItems}/>;
+  break;
+}
 case 'announcements':body=<><section className="card stack"><h2>New announcement</h2>{announcementForm()}</section>{announcementsView}</>;break;
 case 'settings':body=<><section className="card stack switch-section"><h2>Registration controls</h2><div className="fields">{registrationControls.map(([field,label])=><InstantToggle key={field} group="settings" field={field} label={label} value={Boolean(s[field])}/>)}</div><h2>Problem selection controls</h2><div className="fields"><InstantToggle group="settings" field="selection_open" label="Enable selection" value={Boolean(s.selection_open)}/><InstantToggle group="settings" field="allow_change" label="Allow selection changes" value={Boolean(s.allow_change)}/></div></section><section className="card stack"><h2>Event configuration</h2><AdminForm action="settings"><FormSection title="Event information"><Field name="name" label="Event name" value={s.name} required={false}/><Field name="tagline" value={s.tagline} required={false}/><Field name="description" type="textarea" value={s.description} required={false}/><Field name="venue" value={s.venue} required={false}/><Field name="email" label="Contact email" value={s.email} required={false}/><Field name="timezone" value={s.timezone} required={false}/><Field name="event_date" value={dt(s.event_date)} type="datetime-local" required={false}/></FormSection><FormSection title="Registration settings"><Field name="registration_start" value={dt(s.registration_start)} type="datetime-local" required={false}/><Field name="registration_end" value={dt(s.registration_end)} type="datetime-local" required={false}/><Field name="min_team" label="Minimum team size" type="number" value={s.min_team}/><Field name="max_team" label="Maximum team size" type="number" value={s.max_team}/></FormSection><FormSection title="Public event content"><Field name="sponsors" value={s.sponsors} required={false} wide/>{['rules','prizes','timeline','faq'].map(k=><Field key={k} name={k} label={k==='faq'?'FAQ':undefined} type="textarea" value={s[k]} required={false}/>)}</FormSection></AdminForm></section></>;break;}
 else if(role==='participant'){
@@ -653,6 +706,69 @@ case 'leaderboard': {
   break;
 }
 case 'announcements':body=announcementsView;break;
+case 'support': {
+  const myTicketsRaw=((supportTickets||[]) as Row[]).filter(t=>t.participant_id===user.id);
+  const myTicketIds=new Set(myTicketsRaw.map(t=>t.id));
+  const myMessagesRaw=((supportMessages||[]) as Row[]).filter(m=>myTicketIds.has(m.ticket_id));
+  const adminSenderIds=[...new Set(myMessagesRaw.filter(m=>m.sender_role==='admin'&&m.sender_id).map(m=>String(m.sender_id)))];
+  const adminSenderMap=new Map<string,{name:string;avatar_url:string|null}>();
+  if(adminSenderIds.length){
+    const service=adminClient();
+    const adminProfilesRes=await service.from('profiles').select('id,name,avatar_url').in('id',adminSenderIds);
+    if(adminProfilesRes.error){
+      const fallbackRes=await service.from('profiles').select('id,name').in('id',adminSenderIds);
+      if(!fallbackRes.error&&fallbackRes.data){
+        for(const p of fallbackRes.data) adminSenderMap.set(String(p.id),{name:String(p.name||'Admin'),avatar_url:null});
+      }
+    }else if(adminProfilesRes.data){
+      for(const p of adminProfilesRes.data) adminSenderMap.set(String(p.id),{name:String(p.name||'Admin'),avatar_url:(p.avatar_url as string|null)??null});
+    }
+  }
+  const messagesByTicket=new Map<string,Row[]>();
+  for(const m of myMessagesRaw){
+    const bucket=messagesByTicket.get(m.ticket_id)??[];
+    bucket.push(m);
+    messagesByTicket.set(m.ticket_id,bucket);
+  }
+  const ticketItems:SupportTicketItem[]=myTicketsRaw
+    .slice()
+    .sort((a,b)=>Date.parse(b.updated_at||b.created_at)-Date.parse(a.updated_at||a.created_at))
+    .map(t=>{
+      const msgs=(messagesByTicket.get(t.id)||[])
+        .slice()
+        .sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at))
+        .map(m=>{
+          const senderRole=m.sender_role==='admin'?'admin':'participant';
+          const adminMeta=senderRole==='admin'?adminSenderMap.get(String(m.sender_id)):null;
+          return {
+            id:String(m.id),
+            senderRole:senderRole as 'admin'|'participant',
+            senderName:senderRole==='admin'?(adminMeta?.name||'Admin'):profile.name,
+            senderAvatar:senderRole==='admin'?(adminMeta?.avatar_url??null):null,
+            body:String(m.body||''),
+            createdAt:String(m.created_at||''),
+            createdLabel:shown(m.created_at,s.timezone),
+          };
+        });
+      return {
+        id:String(t.id),
+        subject:String(t.subject||'Support request'),
+        category:String(t.category||'general'),
+        status:(t.status==='replied'||t.status==='resolved'?t.status:'open') as SupportStatus,
+        createdAt:String(t.created_at||''),
+        updatedAt:String(t.updated_at||t.created_at||''),
+        updatedLabel:shown(t.updated_at||t.created_at,s.timezone),
+        participantName:profile.name,
+        participantEmail:profile.email,
+        teamName:team?.name??null,
+        teamCode:team?code(team):null,
+        teamAvatar:team?.avatar??null,
+        messages:msgs,
+      };
+    });
+  body=<ParticipantSupportCenter tickets={ticketItems} contactEmail={s.email||null}/>;
+  break;
+}
 }
 }
 else if(role==='attendance')switch(section){

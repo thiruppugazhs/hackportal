@@ -4,18 +4,25 @@ import Link from 'next/link';
 import {ChevronDown,ScrollText,Settings,User} from 'lucide-react';
 import {useRef} from 'react';
 
-export default function ProfileMenu({role,name,label,initials}:{
+export default function ProfileMenu({role,name,label,initials,avatarUrl}:{
   role:string;
   name:string;
   label:string;
   initials:string;
+  avatarUrl?:string|null;
 }){
   const menu=useRef<HTMLDetailsElement>(null);
   const profileHref='/'+role+'/profile';
   const close=()=>{if(menu.current) menu.current.open=false;};
+  const avatarNode=<span className="avatar" aria-hidden="true">
+    {avatarUrl
+      /* eslint-disable-next-line @next/next/no-img-element */
+      ?<img src={avatarUrl} alt="" className="avatar-img"/>
+      :initials}
+  </span>;
   if(role!=='admin'){
     return <Link className="profile-link" href={profileHref} aria-label={'Open profile for '+name}>
-      <span className="avatar" aria-hidden="true">{initials}</span>
+      {avatarNode}
       <span className="profile-menu-name">
         <span className="account-name">{name}</span><span className="account-role">{label}</span>
       </span>
@@ -30,7 +37,7 @@ export default function ProfileMenu({role,name,label,initials}:{
       }
     }}>
     <summary aria-label={'Account menu for '+name}>
-      <span className="avatar" aria-hidden="true">{initials}</span>
+      {avatarNode}
       <span className="profile-menu-name">
         <span className="account-name">{name}</span><span className="account-role">{label}</span>
       </span>

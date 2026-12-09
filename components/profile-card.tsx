@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import TeamAvatar from './team-avatar';
+import AdminProfileEditor from './admin-profile-editor';
 import {
   ArrowRight,
   Briefcase,
@@ -11,6 +12,7 @@ import {
   GraduationCap,
   KeyRound,
   Layers,
+  LifeBuoy,
   Mail,
   Phone,
   QrCode,
@@ -23,6 +25,7 @@ export type ProfileSummary = {
   email: string;
   phone?: string | null;
   role: string;
+  avatar_url?: string | null;
   designation?: string | null;
   organization?: string | null;
   active?: boolean | null;
@@ -53,7 +56,7 @@ export type JudgeProfileExtras = {
 const roleLabels: Record<string, string> = {
   participant: 'Participant',
   judge: 'Judge',
-  admin: 'Organizer',
+  admin: 'Admin',
   attendance: 'Attendance Marker',
 };
 
@@ -166,7 +169,12 @@ export default function ProfileCard({
         <div className="profile-hero-body">
           <div className="profile-identity">
             <div className="profile-avatar-lg" aria-hidden="true">
-              {initials}
+              {profile.avatar_url ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={profile.avatar_url} alt="" className="profile-avatar-img" />
+              ) : (
+                initials
+              )}
             </div>
             <div className="profile-identity-copy">
               <h2>{profile.name}</h2>
@@ -247,6 +255,10 @@ export default function ProfileCard({
         )}
       </section>
 
+      {profile.role === 'admin' && (
+        <AdminProfileEditor name={profile.name} avatarUrl={profile.avatar_url ?? null} />
+      )}
+
       <div className="profile-columns">
         <section className="card profile-details-card stack">
           <div className="profile-section-head">
@@ -290,6 +302,11 @@ export default function ProfileCard({
                   <span>My submissions</span>
                   <ArrowRight size={15} className="profile-shortcut-arrow" aria-hidden="true" />
                 </Link>
+                <Link className="profile-shortcut" href="/participant/support">
+                  <LifeBuoy size={17} aria-hidden="true" />
+                  <span>Contact support</span>
+                  <ArrowRight size={15} className="profile-shortcut-arrow" aria-hidden="true" />
+                </Link>
               </>
             )}
 
@@ -325,6 +342,11 @@ export default function ProfileCard({
 
             {profile.role === 'admin' && (
               <>
+                <Link className="profile-shortcut" href="/admin/support">
+                  <LifeBuoy size={17} aria-hidden="true" />
+                  <span>Participant support</span>
+                  <ArrowRight size={15} className="profile-shortcut-arrow" aria-hidden="true" />
+                </Link>
                 <Link className="profile-shortcut" href="/admin/settings">
                   <Shield size={17} aria-hidden="true" />
                   <span>Event settings</span>

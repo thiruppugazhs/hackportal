@@ -11,6 +11,6 @@ export async function loadWorkspaceData(client:Awaited<ReturnType<typeof db>>,ro
  const fallbackable=!snapshot.error||['PGRST202','42883'].includes(snapshot.error.code)||/Invalid module table/i.test(snapshot.error.message||'');
  if(snapshot.error&&!fallbackable)throw new Error('Unable to load workspace data: '+snapshot.error.message);
  const selected=new Set(wanted);
- const [results,count]=await Promise.all([Promise.all(tables.map(async t=>{if(!selected.has(t))return [];const r=await client.from(t).select('*');if(r.error){if((t==='team_attendance'||t==='round_feedbacks')&&['42P01','PGRST205'].includes(r.error.code||''))return [];throw new Error('Unable to load '+t+': '+r.error.message);}return r.data||[];})),includeCounts?client.rpc('problem_counts'):Promise.resolve({data:[]})]);
+ const [results,count]=await Promise.all([Promise.all(tables.map(async t=>{if(!selected.has(t))return [];const r=await client.from(t).select('*');if(r.error){if((t==='team_attendance'||t==='round_feedbacks'||t==='support_tickets'||t==='support_messages')&&['42P01','PGRST205'].includes(r.error.code||''))return [];throw new Error('Unable to load '+t+': '+r.error.message);}return r.data||[];})),includeCounts?client.rpc('problem_counts'):Promise.resolve({data:[]})]);
  return {results,counts:count.data||[]};
 }

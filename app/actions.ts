@@ -13,6 +13,7 @@ import {validateMarks,evaluationError,parseJudgeLimit,isJudgeLimitReached} from 
 import {parseTicketInput} from '@/lib/ticket-token.mjs';
 import {isValidTeamAvatar} from '@/lib/team-avatars.mjs';
 import {validateFeedbackSubmission} from '@/lib/feedback.mjs';
+import {isValidSupportStatus,validateAdminName,validateAvatarFile,validateNewSupportTicket,validateSupportReply} from '@/lib/support.mjs';
 const str=(f:FormData,k:string)=>String(f.get(k)||'').trim();
 const num=(f:FormData,k:string)=>Number(str(f,k));
 const check=(f:FormData,k:string)=>f.get(k)==='on';
@@ -771,4 +772,208 @@ export async function submitRoundFeedback(input:{
   for(const path of ['/admin/feedbacks','/admin/dashboard','/participant/dashboard']) revalidatePath(path);
   const pending=await fetchPendingFeedbacksForClient(client);
   return {ok:true,pending};
+}
+
+export async function createSupportTicket(input:{
+  subject:string;
+  category:string;
+  message:string;
+}):Promise<{ok:true;ticketId:string}|{ok:false;error:string}>{
+  const {user}=await authorize('participant');
+  const validated=validateNewSupportTicket(input);
+  if(validated.error||!validated.data) return {ok:false,error:validated.error||'Invalid support request.'};
+  const {subject,category,message}=validated.data;
+
+  const service=adminClient();
+  const teamRes=await service.from('teams').select('id').eq('owner',user.id).maybeSingle();
+  const ticketRes=await service
+    .from('support_tickets')
+    .insert({
+      participant_id:user.id,
+      team_id:teamRes.data?.id??null,
+      subject,
+      category,
+      status:'open',
+    })
+    .select('id')
+    .single();
+
+  if(ticketRes.error||!ticketRes.data){
+    if(['42P01','PGRST205'].includes(ticketRes.error?.code||'')){
+      return {ok:false,error:'Support module database migration (015_support_and_admin_profile.sql) has not been applied yet.'};
+    }
+    return {ok:false,error:ticketRes.error?.message||'Could not submit your support request. Please try again.'};
+  }
+
+  const msgRes=await service.from('support_messages').insert({
+    ticket_id:ticketRes.data.id,
+    sender_id:user.id,
+    sender_role:'participant',
+    body:message,
+  });
+  if(msgRes.error){
+    await service.from('support_tickets').delete().eq('id',ticketRes.data.id);
+    return {ok:false,error:msgRes.error.message||'Could not save your support message. Please try again.'};
+  }
+
+  await recordActivity(user.id,'support_ticket_created',{id:ticketRes.data.id,kind:category});
+  revalidatePath('/participant/support');
+  revalidatePath('/admin/support');
+  return {ok:true,ticketId:ticketRes.data.id};
+}
+
+export async function replySupportTicket(input:{
+  ticketId:string;
+  message:string;
+}):Promise<{ok:true}|{ok:false;error:string}>{
+  const {user,profile}=await authorize();
+  if(profile.role!=='participant'&&profile.role!=='admin'){
+    return {ok:false,error:'Not authorized to reply to support requests.'};
+  }
+  const validated=validateSupportReply(input);
+  if(validated.error||!validated.data) return {ok:false,error:validated.error||'Invalid reply.'};
+  const {ticketId,message}=validated.data;
+
+  const service=adminClient();
+  const ticketRes=await service
+    .from('support_tickets')
+    .select('id,participant_id,status')
+    .eq('id',ticketId)
+    .maybeSingle();
+  if(ticketRes.error){
+    if(['42P01','PGRST205'].includes(ticketRes.error.code||'')){
+      return {ok:false,error:'Support module database migration (015_support_and_admin_profile.sql) has not been applied yet.'};
+    }
+    return {ok:false,error:'Could not locate that support request.'};
+  }
+  if(!ticketRes.data) return {ok:false,error:'Support request not found.'};
+  if(profile.role==='participant'&&ticketRes.data.participant_id!==user.id){
+    return {ok:false,error:'You can only reply to your own support requests.'};
+  }
+
+  const msgRes=await service.from('support_messages').insert({
+    ticket_id:ticketId,
+    sender_id:user.id,
+    sender_role:profile.role,
+    body:message,
+  });
+  if(msgRes.error) return {ok:false,error:msgRes.error.message||'Could not send your reply.'};
+
+  const nextStatus=profile.role==='admin'?'replied':'open';
+  await service
+    .from('support_tickets')
+    .update({status:nextStatus,updated_at:new Date().toISOString()})
+    .eq('id',ticketId);
+
+  await recordActivity(user.id,'support_reply',{id:ticketId,kind:profile.role});
+  revalidatePath('/participant/support');
+  revalidatePath('/admin/support');
+  return {ok:true};
+}
+
+export async function updateSupportTicketStatus(
+  ticketId:string,
+  status:string,
+):Promise<{ok:true}|{ok:false;error:string}>{
+  const {user}=await authorize('admin');
+  const parsedId=z.string().uuid().safeParse(ticketId);
+  if(!parsedId.success||!isValidSupportStatus(status)){
+    return {ok:false,error:'Invalid support status update.'};
+  }
+  const service=adminClient();
+  const res=await service
+    .from('support_tickets')
+    .update({status,updated_at:new Date().toISOString()})
+    .eq('id',parsedId.data)
+    .select('id')
+    .maybeSingle();
+  if(res.error) return {ok:false,error:res.error.message||'Could not update ticket status.'};
+  if(!res.data) return {ok:false,error:'Support request not found.'};
+
+  await recordActivity(user.id,'support_status_updated',{id:parsedId.data,status});
+  revalidatePath('/admin/support');
+  revalidatePath('/participant/support');
+  return {ok:true};
+}
+
+export async function updateAdminProfile(f:FormData):Promise<{ok:true;name:string;avatarUrl:string|null}|{ok:false;error:string}>{
+  const {user,profile}=await authorize('admin');
+  const nameCheck=validateAdminName(str(f,'name'));
+  if(nameCheck.error||!nameCheck.data) return {ok:false,error:nameCheck.error||'Enter a valid display name.'};
+  const nextName=nameCheck.data;
+
+  const removeAvatar=str(f,'remove_avatar')==='1';
+  const rawFile=f.get('avatar');
+  const uploadedFile=rawFile instanceof File&&rawFile.size>0?rawFile:null;
+
+  const service=adminClient();
+  let avatarChange:'keep'|'remove'|'set'='keep';
+  let nextAvatarUrl:string|null=(profile.avatar_url as string|null|undefined)??null;
+  const previousAvatarUrl=nextAvatarUrl;
+
+  if(uploadedFile){
+    const fileCheck=validateAvatarFile({type:uploadedFile.type,size:uploadedFile.size});
+    if(fileCheck.error||!fileCheck.data) return {ok:false,error:fileCheck.error||'Invalid profile picture.'};
+    const {type,ext}=fileCheck.data;
+
+    const bucketInfo=await service.storage.getBucket('avatars');
+    if(bucketInfo.error){
+      const created=await service.storage.createBucket('avatars',{public:true,fileSizeLimit:2*1024*1024});
+      if(created.error&&!/already exists/i.test(created.error.message||'')){
+        return {ok:false,error:'Could not prepare avatar storage. Apply migration 015_support_and_admin_profile.sql and try again.'};
+      }
+    }
+
+    const storagePath=`${user.id}/avatar-${Date.now()}.${ext}`;
+    const bytes=Buffer.from(await uploadedFile.arrayBuffer());
+    const uploadRes=await service.storage.from('avatars').upload(storagePath,bytes,{
+      contentType:type,
+      upsert:true,
+      cacheControl:'3600',
+    });
+    if(uploadRes.error) return {ok:false,error:'Could not upload profile picture: '+uploadRes.error.message};
+    const publicRes=service.storage.from('avatars').getPublicUrl(storagePath);
+    nextAvatarUrl=publicRes.data.publicUrl;
+    avatarChange='set';
+  }else if(removeAvatar){
+    nextAvatarUrl=null;
+    avatarChange='remove';
+  }
+
+  const updatePayload:Record<string,unknown>={name:nextName};
+  if(avatarChange!=='keep') updatePayload.avatar_url=nextAvatarUrl;
+
+  const updateRes=await service.from('profiles').update(updatePayload).eq('id',user.id);
+  if(updateRes.error){
+    const missingAvatarCol=/avatar_url/i.test(updateRes.error.message||'')||['42703','PGRST204'].includes(updateRes.error.code||'');
+    if(missingAvatarCol){
+      if(avatarChange!=='keep'){
+        return {ok:false,error:'Profile picture column is not migrated yet. Apply supabase/migrations/015_support_and_admin_profile.sql first.'};
+      }
+      const retry=await service.from('profiles').update({name:nextName}).eq('id',user.id);
+      if(retry.error) return {ok:false,error:'Could not update profile name: '+retry.error.message};
+    }else{
+      return {ok:false,error:'Could not update admin profile: '+updateRes.error.message};
+    }
+  }
+
+  runInBackground(async()=>{
+    await service.auth.admin.updateUserById(user.id,{user_metadata:{name:nextName}});
+    if(avatarChange!=='keep'&&previousAvatarUrl){
+      const marker='/storage/v1/object/public/avatars/';
+      const idx=previousAvatarUrl.indexOf(marker);
+      if(idx!==-1){
+        const oldPath=decodeURIComponent(previousAvatarUrl.slice(idx+marker.length));
+        if(oldPath.startsWith(user.id+'/')){
+          await service.storage.from('avatars').remove([oldPath]);
+        }
+      }
+    }
+  });
+
+  await recordActivity(user.id,'profile_updated',{field:avatarChange!=='keep'?'avatar':'name'});
+  revalidatePath('/admin','layout');
+  revalidatePath('/admin/profile');
+  revalidatePath('/admin/dashboard');
+  return {ok:true,name:nextName,avatarUrl:nextAvatarUrl};
 }
