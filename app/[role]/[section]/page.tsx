@@ -1,6 +1,6 @@
 import {notFound,redirect} from 'next/navigation';
 import Link from 'next/link';
-import {registrationFeePaise} from '@/lib/registration-payment';
+import {loadRegistrationPaymentStatuses,registrationFeePaise} from '@/lib/registration-payment';
 import {adminClient,authorize} from '@/lib/supabase';
 import {saveAdmin} from '@/app/actions';
 import {isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
@@ -29,7 +29,7 @@ import AttendanceScanner from '@/components/attendance-scanner';
 import UndoAttendance from '@/components/undo-attendance';
 import TeamAvatar from '@/components/team-avatar';
 import {TeamAvatarEditor} from '@/components/team-avatar-picker';
-import {ActivityLogs,SystemHealth} from '@/components/admin-operations';
+import {ActivityLogs,ParticipantAccounts,SystemHealth} from '@/components/admin-operations';
 // Supabase dynamic table queries return heterogeneous rows until generated DB types are available.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row=Record<string,any>;
@@ -41,6 +41,7 @@ const empty=(s:string)=><div className="card"><EmptyState>{s}</EmptyState></div>
 const opts=(rows:Row[],key='name')=>rows.map(r=>[r.id,String(r[key])] as [string,string]);
 export const dynamic='force-dynamic';
 export default async function Workspace({params,searchParams}:{params:Promise<{role:string;section:string}>,searchParams:Promise<Record<string,string>>}){const {role,section}=await params;const q=await searchParams;if(!navigation[role]?.some(x=>x[0]===section))notFound();const {client,profile,user}=await authorize(role);if(role==='admin'&&profile.must_change_password)redirect('/reset-password');if(role==='admin'&&section==='logs')return <ActivityLogs client={client} query={q}/>;
+if(role==='admin'&&section==='users')return <ParticipantAccounts client={client} query={q}/>;
 if(section==='profile'){
   if(role==='participant'){
     const [teamRes,membersRes,selectionsRes,problemsRes,submissionsRes]=await Promise.all([
@@ -93,7 +94,7 @@ if(role==='admin'&&section==='system-health')return <SystemHealth client={client
 const needsParticipantAttendance=role==='participant'&&['dashboard','team','problem-statements','rounds','submissions'].includes(section);
 const needsParticipantTeamId=role==='participant'&&section==='leaderboard';
 const needsJudgeEvalCounts=role==='judge'&&['dashboard','submissions','evaluations'].includes(section);
-const [{results,counts},attLookup,participantTeamLookup,judgeEvalCountsLookup]=await Promise.all([
+const [{results,counts},attLookup,participantTeamLookup,judgeEvalCountsLookup,registrationPayments]=await Promise.all([
   loadWorkspaceData(client,role,section),
   needsParticipantAttendance
     ?client.from('team_attendance').select('team_id,checked_in_at').limit(1)
@@ -104,6 +105,7 @@ const [{results,counts},attLookup,participantTeamLookup,judgeEvalCountsLookup]=a
   needsJudgeEvalCounts
     ?client.rpc('round_evaluation_counts')
     :Promise.resolve({data:null,error:null}),
+  role==='admin'&&section==='registrations'?loadRegistrationPaymentStatuses():Promise.resolve(null),
 ]);
 const [settings,teams,members,problems,selections,rounds,eligible,assignments,submissions,files,evaluations,overrides,pubs,announcements,profiles,attendanceRecords,roundFeedbacks,supportTickets,supportMessages]=results;const s=settings[0];if(!s)return <section className="card stack"><h2>Event setup incomplete</h2><p>The database has no event settings row. Ask the administrator to apply the initial database migration.</p></section>;const team=teams.find(t=>t.owner===user.id);const judges=profiles.filter(p=>p.role==='judge');const attendanceMarkers=profiles.filter(p=>p.role==='attendance');const attendanceByTeam=new Map((attendanceRecords||[]).map((a:Row)=>[a.team_id,a]));const profileName=(id?:string|null)=>profiles.find(p=>p.id===id)?.name||'—';const occupation=(id:string)=>Number(counts.find((x:Row)=>x.problem_id===id)?.selected||0);const teamName=(id:string)=>teams.find(t=>t.id===id)?.name||'Team';const roundName=(id:string)=>rounds.find(t=>t.id===id)?.name||'Round';const problemName=(id:string)=>problems.find(t=>t.id===id)?.title||'Not selected';
 const myAttendance:Row|null=needsParticipantAttendance&&team&&!attLookup.error&&Array.isArray(attLookup.data)
@@ -194,17 +196,21 @@ if(role==='admin')switch(section){case 'dashboard':body=<><Metrics items={[["Par
 case 'registrations': {
   const registrations=teams.slice().sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
   body=<RecordsTable label="Registrations"
-    columns={['Registration ID','Participation','Status','Submitted','Actions']}
+    columns={['Registration ID','Participation','Registration status','Payment status','Submitted','Actions']}
     href={moduleHref} search={{value:searchValue,placeholder:'Search by registration ID.'}}
     emptyMessage="No registrations yet."
-    records={registrations.map(registration=>({
-      id:registration.id,searchText:code(registration),
-      cells:[
-        code(registration),statusText(registration.kind),statusText(registration.status.replaceAll('_',' ')),
+    records={registrations.map(registration=>{
+      const paidAt=registrationPayments?.get(registration.id);
+      const paymentStatus=paidAt?'Completed':!registrationPayments?'Unavailable':
+        registrationPayments.has(registration.id)||registration.status==='awaiting_payment'?'Pending':'No payment record';
+      return {id:registration.id,searchText:code(registration),cells:[
+        code(registration),statusText(registration.kind),statusText(registration.status),
+        <span key="payment" className={'health-status '+(paidAt?'health-ok':'health-attention')}
+          title={paidAt?shown(paidAt,s.timezone):undefined}>{paymentStatus}</span>,
         <time key="requested" dateTime={registration.created_at}>{shown(registration.created_at,s.timezone)}</time>,
         <RecordDialog key="detail" title={registration.name+' registration'}>{teamDetail(registration)}</RecordDialog>,
-      ],
-    }))}/>;
+      ]};
+    })}/>;
   break;
 }
 case 'teams':body=teamList;break;

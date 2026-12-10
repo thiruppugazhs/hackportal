@@ -3,6 +3,8 @@ import {adminClient,type db} from '@/lib/supabase';
 import {emailConfigured} from '@/lib/transactional-email';
 import RecordsTable from './records-table';
 import HealthRefresh from './health-refresh';
+import ParticipantAccountAction from './participant-account-action';
+import {Metrics} from './ui';
 
 type Client=Awaited<ReturnType<typeof db>>;
 type ActivityRow={
@@ -44,6 +46,9 @@ const actionLabels:Record<string,string>={
   override:'Score adjusted',
   settings:'Event settings saved',
   registration_requested:'Registration submitted',
+  participant_account_ban:'Participant account banned',
+  participant_account_unban:'Participant account unbanned',
+  participant_account_delete:'Participant account deleted',
   submission_finalized:'Final submission saved',
   evaluation_submitted:'Evaluation submitted or updated',
 };
@@ -51,6 +56,45 @@ const dateTime=new Intl.DateTimeFormat('en-IN',{
   dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Kolkata',
 });
 const pageSize=40;
+
+export async function ParticipantAccounts({client,query}:{client:Client;query:Record<string,string>}){
+  const index=Number(query.page);
+  const page=Number.isSafeInteger(index)&&index>0&&index<=1_000_000?index:1;
+  const offset=(page-1)*pageSize;
+  const href=(number:number)=>number===1?'/admin/users':'/admin/users?page='+number;
+  const {data,count,error}=await client.from('profiles')
+    .select('id,name,email,created_at,active,account_deleted_at',{count:'exact'})
+    .eq('role','participant').eq('email_verified',true)
+    .order('created_at',{ascending:false}).order('id',{ascending:false})
+    .range(offset,offset+pageSize-1);
+  if(error) return <p className="error" role="alert">Participant accounts are unavailable. Check the database connection and apply migration 019 if it is pending.</p>;
+  const total=count??0;
+
+  return <>
+    <Metrics items={[["Email-verified accounts created",total]]}/>
+    <RecordsTable label="Participant accounts" columns={['Name','Email','Account created (IST)','Account status','Actions']}
+      emptyMessage={total?'No accounts on this page.':'No email-verified participant accounts yet.'}
+      records={(data??[]).map(account=>{
+        const deleted=Boolean(account.account_deleted_at);
+        const status=deleted?'Deleted':account.active?'Active':'Banned';
+        return {id:account.id,cells:[
+          account.name,
+          deleted?'—':account.email,
+          account.created_at?<time key="created" dateTime={account.created_at}>{dateTime.format(new Date(account.created_at))}</time>:'—',
+          <span key="status" className={'health-status '+(status==='Active'?'health-ok':'health-attention')}>{status}</span>,
+          deleted?'—':<div key="actions" className="record-row-actions">
+            <ParticipantAccountAction operation={account.active?'ban':'unban'} participantId={account.id}/>
+            <ParticipantAccountAction operation="delete" participantId={account.id}/>
+          </div>,
+        ]};
+      })}/>
+    {(page>1||offset+pageSize<total)&&<nav className="record-row-actions" aria-label="Account pages">
+      {page>1&&<Link className="btn secondary" href={href(page-1)}>Previous</Link>}
+      <span className="muted">Page {page}</span>
+      {offset+pageSize<total&&<Link className="btn secondary" href={href(page+1)}>Next</Link>}
+    </nav>}
+  </>;
+}
 
 export async function ActivityLogs({client,query}:{client:Client;query:Record<string,string>}){
   const category=categories.find(item=>item.id===query.category)??categories[0];

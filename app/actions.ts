@@ -326,6 +326,50 @@ export async function saveAdminToggle(group:string,id:string|undefined,field:str
   return {error:null};
 }
 const deleteRecordKind=z.enum(['team','problem','judge','attendance_marker','round','announcement']);
+
+async function changeParticipantAccount(id:string,operation:'ban'|'unban'|'delete'){
+  const service=adminClient();
+  const target=await service.from('profiles').select('account_deleted_at').eq('id',id).eq('role','participant').maybeSingle();
+  if(target.error){
+    console.error('Could not read participant account status',target.error.code);
+    return {error:'Account management is unavailable. Check that the database migration has been applied.'};
+  }
+  if(!target.data) return {error:'Participant account not found.'};
+  if(target.data.account_deleted_at) return {error:operation==='delete'?null:'This account has already been deleted.'};
+
+  const result=operation==='delete'
+    ?await service.auth.admin.deleteUser(id,true)
+    :await service.auth.admin.updateUserById(id,{ban_duration:operation==='ban'?'876000h':'none'});
+  if(result.error){
+    console.error('Could not change participant account',operation,result.error.code);
+    return {error:'Could not update the participant account. Please try again.'};
+  }
+  revalidatePath('/admin/users');
+  revalidatePath('/admin/dashboard');
+  return {error:null};
+}
+
+export async function manageParticipantAccount(idInput:string,operationInput:string){
+  const {user}=await authorize('admin');
+  const id=z.string().uuid().safeParse(idInput);
+  const operation=z.enum(['ban','unban','delete']).safeParse(operationInput);
+  if(!id.success||!operation.success) return {error:'Invalid participant account action.'};
+  const result=await changeParticipantAccount(id.data,operation.data);
+  if(!result.error){
+    await recordActivity(user.id,'participant_account_'+operation.data,{id:id.data,kind:'participant'});
+  }
+  return result;
+}
+
+export async function deleteMyParticipantAccount(){
+  const {client,user}=await authorize('participant');
+  const result=await changeParticipantAccount(user.id,'delete');
+  if(result.error) return result;
+  await recordActivity(user.id,'participant_account_delete',{id:user.id,kind:'participant'});
+  await client.auth.signOut({scope:'local'});
+  return result;
+}
+
 const deleteTargets={
   team:{table:'teams',section:'teams',blocked:'This team has submissions or scores. You can cancel its registration from View details.'},
   problem:{table:'problem_statements',section:'problem-statements',blocked:'Teams have already selected this problem statement. Their selections are still in place.'},

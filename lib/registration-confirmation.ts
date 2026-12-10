@@ -40,6 +40,7 @@ export async function deliverRegistrationConfirmation(teamId: string): Promise<b
       .eq('id', team.owner)
       .single();
     if (ownerError || !owner?.email) throw new Error('Registered email address unavailable.');
+    if (owner.email.endsWith('@deleted.invalid')) return true;
 
     const settings = settingsResult.data;
     const event = (settings?.name || 'Hackportal').replace(/[\r\n]+/g, ' ').trim() || 'Hackportal';

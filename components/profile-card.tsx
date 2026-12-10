@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import TeamAvatar from './team-avatar';
 import AdminProfileEditor from './admin-profile-editor';
+import ParticipantAccountAction from './participant-account-action';
 import {
   ArrowRight,
   Briefcase,
@@ -361,6 +362,10 @@ export default function ProfileCard({
             )}
           </div>
         </section>
+        {profile.role==='participant'&&<section className="card profile-side-card stack">
+          <h3>Account settings</h3>
+          <ParticipantAccountAction operation="delete"/>
+        </section>}
       </div>
     </div>
   );

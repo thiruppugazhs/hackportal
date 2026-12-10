@@ -15,6 +15,21 @@ export function registrationFeePaise() {
   return validRegistrationFee(fee) ? fee : null;
 }
 
+export async function loadRegistrationPaymentStatuses() {
+  const payments = adminClient().from('registration_payments');
+  const byTeam = new Map<string, string | null>();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const {data,error} = await payments.select('team_id,paid_at').order('team_id').range(offset,offset+pageSize-1);
+    if (error) {
+      console.error('Could not load registration payment statuses', error.code);
+      return null;
+    }
+    for (const payment of data) byTeam.set(payment.team_id,payment.paid_at);
+    if (data.length < pageSize) return byTeam;
+  }
+}
+
 export async function registrationPaymentSession() {
   const client = await db();
   const {data, error} = await client.auth.getClaims();
