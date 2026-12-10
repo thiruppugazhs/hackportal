@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {finishRegistrationPayment,register,resumeRegistrationPayment} from '@/app/actions';
+import {register} from '@/app/actions';
 import type {RegistrationCheckout} from '@/lib/registration-payment';
 import {validateRegistration,type Member} from '@/lib/registration-validation.mjs';
 import {DEFAULT_TEAM_AVATAR} from '@/lib/team-avatars.mjs';
@@ -9,7 +9,10 @@ import TeamAvatarPicker from './team-avatar-picker';
 const blank:Member={name:'',email:'',phone:'',college:'',department:'',year:'',roll:''};
 const labels:Record<keyof Member,string>={name:'Full name',email:'Email address',phone:'Mobile number',college:'College name',department:'Department',year:'Year of study',roll:'Roll / registration number'};
 const keys=Object.keys(blank) as (keyof Member)[];
-type RazorpayConstructor=new(options:Record<string,unknown>)=>{open:()=>void};
+type RazorpayConstructor=new(options:Record<string,unknown>)=>{
+ open:()=>void;
+ on:(event:'payment.failed',handler:()=>void)=>void;
+};
 let checkoutScript:Promise<RazorpayConstructor>|undefined;
 function loadCheckout(){
  const current=()=>(window as Window&{Razorpay?:RazorpayConstructor}).Razorpay;
@@ -35,20 +38,43 @@ export default function Registration({profile,min,max,individual,team,pendingPay
  function showTeam(){router.replace('/participant/team');router.refresh();}
  async function openCheckout(checkout:RegistrationCheckout){
   const Razorpay=await loadCheckout();
-  new Razorpay({
-   key:checkout.key,order_id:checkout.orderId,amount:checkout.amount,currency:'INR',
+  const modal=new Razorpay({
+   ...checkout,
    name:'Hackportal',description:'Hackathon registration',prefill:{name:profile.name,email:profile.email,contact:profile.phone},
+   config:{
+    display:{
+     blocks:{
+      upi:{name:'UPI',instruments:[{method:'upi'}]},
+      cards:{name:'Credit or debit card',instruments:[{method:'card',types:['credit','debit']}]},
+     },
+     hide:[{method:'upi',flows:['collect']}],
+     sequence:['block.upi','block.cards'],
+     preferences:{show_default_blocks:false},
+    },
+   },
    handler:async (payment:unknown)=>{
+    setError('');
     try{
-     const result=await finishRegistrationPayment(payment);
-     if(result.ok)showTeam();
-     else setError('Payment is being verified. Use Resume payment to check its status.');
+     const response=await fetch('/api/verify-payment',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payment),
+     });
+     const result: {success?:true;error?:string}=await response.json();
+     if(response.ok&&result.success){showTeam();return;}
+     setError(result.error||'Unable to verify payment. Use Resume payment to check its status.');
     }catch{
      setError('Unable to verify payment. Use Resume payment to check its status.');
     }finally{setBusy(false);router.refresh();}
    },
-   modal:{ondismiss:()=>{setBusy(false);router.refresh();}},
-  }).open();
+   modal:{ondismiss:()=>{
+    setError(current=>current||'Checkout was closed. Use Resume payment to continue.');
+    setBusy(false);
+    router.refresh();
+   }},
+  });
+  modal.on('payment.failed',()=>{
+   setError('Payment failed. Try again in checkout or close it and use Resume payment.');
+  });
+  modal.open();
  }
  async function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();
@@ -69,13 +95,20 @@ export default function Registration({profile,min,max,individual,team,pendingPay
   setBusy(true);
   let checkoutOpened=false;
   try{
-   const result=form?await register(form):await resumeRegistrationPayment();
-   if(!result.ok){showErrors(result.error,result.fields);return;}
-   if(result.paid){showTeam();return;}
-   await openCheckout(result.checkout);
+   if(form){
+    const registration=await register(form);
+    if(!registration.ok){showErrors(registration.error,registration.fields);return;}
+   }
+   const response=await fetch('/api/create-order',{method:'POST'});
+   const result: RegistrationCheckout|{paid:true}|{error:string}=await response.json();
+   if('error' in result){setError(result.error);router.refresh();return;}
+   if(!response.ok)throw new Error('Checkout unavailable');
+   if('paid' in result){showTeam();return;}
+   await openCheckout(result);
    checkoutOpened=true;
   }catch{
    setError('Unable to open registration checkout. Check your connection and try again.');
+   router.refresh();
   }finally{
    if(!checkoutOpened)setBusy(false);
   }

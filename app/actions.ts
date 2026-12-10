@@ -6,9 +6,8 @@ import { after } from 'next/server';
 import { z } from 'zod';
 import { buildPublishedLeaderboard,calculate,leaderboardRoster,leaderboardSnapshot,parsePublishedLeaderboard } from '@/lib/ranking.mjs';
 import {otpDigest,sendOtp} from '@/lib/email-otp';
-import {deliverRegistrationConfirmation} from '@/lib/registration-confirmation';
 import {emailConfigured} from '@/lib/transactional-email';
-import {prepareRegistrationCheckout,registrationFeePaise,verifyCheckoutPayment} from '@/lib/registration-payment';
+import {registrationFeePaise} from '@/lib/registration-payment';
 import {recordActivity} from '@/lib/activity';
 import {validateRegistration,registrationError,registrationAvailability} from '@/lib/registration-validation.mjs';
 import {validateMarks,evaluationError,parseJudgeLimit,isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
@@ -89,60 +88,7 @@ export async function register(f:FormData){
   }
   if(error||!data)return {ok:false as const,error:registrationError(error),fields:{}};
   revalidatePath('/participant/register');
-  return getRegistrationCheckout(String(data));
-}
-
-async function registrationPaid(teamId:string){
-  revalidatePath('/participant/register');
-  revalidatePath('/participant/team');
-  revalidatePath('/participant/dashboard');
-  try{await deliverRegistrationConfirmation(teamId);}catch(error){
-    console.error('Registration confirmation delivery failed',error);
-  }
-}
-
-async function getRegistrationCheckout(teamId:string){
-  try{
-    const result=await prepareRegistrationCheckout(teamId);
-    if('processing' in result)return {ok:false as const,error:'Payment is being processed. Wait a moment, then try again.',fields:{}};
-    if('teamId' in result){
-      await registrationPaid(result.teamId);
-      return {ok:true as const,paid:true as const};
-    }
-    return {ok:true as const,paid:false as const,checkout:result.checkout};
-  }catch(error){
-    console.error('Could not prepare registration checkout',error);
-    return {ok:false as const,error:'Unable to open payment checkout. Please try again.',fields:{}};
-  }
-}
-
-export async function resumeRegistrationPayment(){
-  const {client,user}=await authorize('participant');
-  const result=await client.from('teams').select('id,status').eq('owner',user.id).maybeSingle();
-  if(!result.data||!['awaiting_payment','approved'].includes(result.data.status)){
-    return {ok:false as const,error:'No pending payment was found.',fields:{}};
-  }
-  return getRegistrationCheckout(result.data.id);
-}
-
-export async function finishRegistrationPayment(input:unknown){
-  const {user}=await authorize('participant');
-  const result=z.object({
-    razorpay_order_id:z.string().regex(/^order_[a-zA-Z0-9]+$/),
-    razorpay_payment_id:z.string().regex(/^pay_[a-zA-Z0-9]+$/),
-    razorpay_signature:z.string().regex(/^[a-fA-F0-9]{64}$/),
-  }).safeParse(input);
-  if(!result.success)return {ok:false};
-  try{
-    const payment=result.data;
-    const teamId=await verifyCheckoutPayment(payment.razorpay_order_id,payment.razorpay_payment_id,payment.razorpay_signature,user.id);
-    if(!teamId)return {ok:false};
-    await registrationPaid(teamId);
-    return {ok:true};
-  }catch(error){
-    console.error('Could not confirm registration payment',error);
-    return {ok:false};
-  }
+  return {ok:true as const};
 }
 
 export async function updateTeamAvatar(avatarId:string):Promise<{ok:true}|{ok:false;error:string}>{

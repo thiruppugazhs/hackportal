@@ -1,12 +1,40 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
-import {adminClient} from '@/lib/supabase';
+import {revalidatePath} from 'next/cache';
+import {adminClient, db} from '@/lib/supabase';
+import {deliverRegistrationConfirmation} from '@/lib/registration-confirmation';
 
-export type RegistrationCheckout = {key: string; orderId: string; amount: number};
+export type RegistrationCheckout = {key: string; order_id: string; amount: number; currency: 'INR'};
 type RazorpayPayment = {id: string; order_id: string; status: string; amount: number; currency: string};
+
+function validRegistrationFee(fee: number) {
+  return Number.isSafeInteger(fee) && fee >= 100 && fee <= 2147483647;
+}
 
 export function registrationFeePaise() {
   const fee = Number(process.env.REGISTRATION_FEE_PAISE);
-  return Number.isSafeInteger(fee) && fee >= 100 && fee <= 2147483647 ? fee : null;
+  return validRegistrationFee(fee) ? fee : null;
+}
+
+export async function registrationPaymentSession() {
+  const client = await db();
+  const {data, error} = await client.auth.getClaims();
+  const id = data?.claims?.sub;
+  if (error || !id) return null;
+  const profile = await client.from('profiles').select('role,active,email_verified').eq('id', id).maybeSingle();
+  if (profile.error) throw profile.error;
+  if (profile.data?.role !== 'participant' || !profile.data.active || !profile.data.email_verified) return null;
+  return {client, id};
+}
+
+export async function completeRegistrationCheckout(teamId: string) {
+  revalidatePath('/participant/register');
+  revalidatePath('/participant/team');
+  revalidatePath('/participant/dashboard');
+  try {
+    await deliverRegistrationConfirmation(teamId);
+  } catch (error) {
+    console.error('Registration confirmation delivery failed', error);
+  }
 }
 
 export function razorpaySignatureMatches(payload: string, signature: string, secret: string) {
@@ -48,18 +76,21 @@ export async function confirmRegistrationPayment(payment: RazorpayPayment) {
 }
 
 export async function verifyCheckoutPayment(orderId: string, paymentId: string, signature: string, owner: string) {
-  if (!razorpaySignatureMatches(orderId + '|' + paymentId, signature, credentials().secret)) return null;
   const client = adminClient();
-  const lookup = await client.from('registration_payments').select('teams!inner(owner)')
+  const lookup = await client.from('registration_payments').select('order_id,teams!inner(owner)')
     .eq('order_id', orderId).eq('teams.owner', owner).maybeSingle();
   if (lookup.error) throw lookup.error;
-  if (!lookup.data) return null;
+  const storedOrderId = lookup.data?.order_id;
+  if (!storedOrderId || !razorpaySignatureMatches(storedOrderId + '|' + paymentId, signature, credentials().secret)) return null;
   const payment = await razorpay<RazorpayPayment>('/payments/' + encodeURIComponent(paymentId));
-  return payment.order_id === orderId && payment.id === paymentId ? confirmRegistrationPayment(payment) : null;
+  if (payment.order_id !== storedOrderId || payment.id !== paymentId || payment.currency !== 'INR') return null;
+  if (payment.status === 'authorized') return {pending: true} as const;
+  const teamId = await confirmRegistrationPayment(payment);
+  return teamId ? {teamId} : null;
 }
 
 export async function prepareRegistrationCheckout(teamId: string): Promise<
-  {checkout: RegistrationCheckout} | {teamId: string} | {processing: true}
+  {checkout: RegistrationCheckout} | {teamId: string} | {processing: true} | {invalidAmount: true}
 > {
   const {key} = credentials();
   const payments = adminClient().from('registration_payments');
@@ -67,13 +98,14 @@ export async function prepareRegistrationCheckout(teamId: string): Promise<
   if (lookup.error) throw lookup.error;
   const pending = lookup.data;
   if (pending.payment_id) return {teamId};
+  if (!validRegistrationFee(pending.amount_paise)) return {invalidAmount: true};
 
   if (pending.order_id) {
     const {items} = await razorpay<{items: RazorpayPayment[]}>('/orders/' + encodeURIComponent(pending.order_id) + '/payments');
     const captured = items.find(payment => payment.status === 'captured' && payment.order_id === pending.order_id);
     if (captured && await confirmRegistrationPayment(captured)) return {teamId};
     if (items.some(payment => payment.status === 'authorized')) return {processing: true};
-    return {checkout: {key, orderId: pending.order_id, amount: pending.amount_paise}};
+    return {checkout: {key, order_id: pending.order_id, amount: pending.amount_paise, currency: 'INR'}};
   }
 
   const now = new Date();
@@ -90,7 +122,7 @@ export async function prepareRegistrationCheckout(teamId: string): Promise<
       .eq('team_id', teamId).eq('order_claim_until', lease).is('order_id', null).select('order_id').maybeSingle();
     if (saved.error) throw saved.error;
     if (!saved.data) return {processing: true};
-    return {checkout: {key, orderId: saved.data.order_id, amount: pending.amount_paise}};
+    return {checkout: {key, order_id: saved.data.order_id, amount: pending.amount_paise, currency: 'INR'}};
   } finally {
     await payments.update({order_claim_until: null}).eq('team_id', teamId).eq('order_claim_until', lease);
   }
