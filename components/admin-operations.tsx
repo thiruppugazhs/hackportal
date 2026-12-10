@@ -63,7 +63,7 @@ export async function ParticipantAccounts({client,query}:{client:Client;query:Re
   const offset=(page-1)*pageSize;
   const href=(number:number)=>number===1?'/admin/users':'/admin/users?page='+number;
   const {data,count,error}=await client.from('profiles')
-    .select('id,name,email,created_at,active,account_deleted_at',{count:'exact'})
+    .select('id,name,email,created_at,active,account_deleted_at,account_removal_pending',{count:'exact'})
     .eq('role','participant').eq('email_verified',true)
     .order('created_at',{ascending:false}).order('id',{ascending:false})
     .range(offset,offset+pageSize-1);
@@ -76,14 +76,14 @@ export async function ParticipantAccounts({client,query}:{client:Client;query:Re
       emptyMessage={total?'No accounts on this page.':'No email-verified participant accounts yet.'}
       records={(data??[]).map(account=>{
         const deleted=Boolean(account.account_deleted_at);
-        const status=deleted?'Deleted':account.active?'Active':'Banned';
+        const status=account.account_removal_pending?'Removal pending':deleted?'Deleted':account.active?'Active':'Banned';
         return {id:account.id,cells:[
           account.name,
           deleted?'—':account.email,
           account.created_at?<time key="created" dateTime={account.created_at}>{dateTime.format(new Date(account.created_at))}</time>:'—',
           <span key="status" className={'health-status '+(status==='Active'?'health-ok':'health-attention')}>{status}</span>,
-          deleted?'—':<div key="actions" className="record-row-actions">
-            <ParticipantAccountAction operation={account.active?'ban':'unban'} participantId={account.id}/>
+          <div key="actions" className="record-row-actions">
+            {!deleted&&!account.account_removal_pending&&<ParticipantAccountAction operation={account.active?'ban':'unban'} participantId={account.id}/>}
             <ParticipantAccountAction operation="delete" participantId={account.id}/>
           </div>,
         ]};

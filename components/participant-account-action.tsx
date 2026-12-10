@@ -22,6 +22,9 @@ export default function ParticipantAccountAction({operation, participantId}: Acc
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
   const label = labels[operation];
+  const impact = participantId && operation === 'delete'
+    ? 'This permanently deletes the participant account, its registration and linked event records. Any Razorpay payment must be refunded separately.'
+    : descriptions[operation];
 
   function confirm() {
     setError('');
@@ -50,7 +53,7 @@ export default function ParticipantAccountAction({operation, participantId}: Acc
       onCancel={event => { if (pending) event.preventDefault(); }}>
       <div className="stack delete-dialog-content">
         <h2 id={labelId}>{label}?</h2>
-        <p id={labelId + '-impact'}>{descriptions[operation]}</p>
+        <p id={labelId + '-impact'}>{impact}</p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="delete-dialog-actions">
           <button ref={cancel} type="button" className="btn secondary" disabled={pending} onClick={() => dialog.current?.close()}>Cancel</button>

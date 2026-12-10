@@ -1,6 +1,7 @@
 import {notFound,redirect} from 'next/navigation';
 import Link from 'next/link';
 import {loadRegistrationPaymentStatuses,registrationFeePaise} from '@/lib/registration-payment';
+import {defaultReportDates} from '@/lib/overall-report';
 import {adminClient,authorize} from '@/lib/supabase';
 import {saveAdmin} from '@/app/actions';
 import {isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
@@ -20,6 +21,7 @@ import InstantToggle from '@/components/instant-toggle';
 import DeleteRecord from '@/components/delete-record';
 import AdminLeaderboard from '@/components/admin-leaderboard';
 import AdminFeedbackAnalytics from '@/components/admin-feedback-analytics';
+import AdminReports from '@/components/admin-reports';
 import {AdminSupportInbox,ParticipantSupportCenter,type SupportTicketItem} from '@/components/support-center';
 import ParticipantLeaderboardLive,{type PublishedBoardRow} from '@/components/participant-leaderboard-live';
 import type {DifficultyLevel} from '@/lib/feedback.mjs';
@@ -42,6 +44,10 @@ const opts=(rows:Row[],key='name')=>rows.map(r=>[r.id,String(r[key])] as [string
 export const dynamic='force-dynamic';
 export default async function Workspace({params,searchParams}:{params:Promise<{role:string;section:string}>,searchParams:Promise<Record<string,string>>}){const {role,section}=await params;const q=await searchParams;if(!navigation[role]?.some(x=>x[0]===section))notFound();const {client,profile,user}=await authorize(role);if(role==='admin'&&profile.must_change_password)redirect('/reset-password');if(role==='admin'&&section==='logs')return <ActivityLogs client={client} query={q}/>;
 if(role==='admin'&&section==='users')return <ParticipantAccounts client={client} query={q}/>;
+if(role==='admin'&&section==='reports'){
+  const dates=defaultReportDates();
+  return <AdminReports initialStart={dates.start} initialEnd={dates.end}/>;
+}
 if(section==='profile'){
   if(role==='participant'){
     const [teamRes,membersRes,selectionsRes,problemsRes,submissionsRes]=await Promise.all([
@@ -167,12 +173,13 @@ const teamList=(role==='admin'||role==='judge'||role==='attendance')&&section===
       return {
         id:t.id, filterValue:t.status,
         searchText:[t.name,code(t),t.kind,problem,checkedIn?'checked in':'not checked in',...roster.flatMap(m=>[m.name,m.college,m.department,m.year])].join(' '),
-        cells:[teamCell(t),code(t),statusText(t.kind),roster.length,statusText(t.status),
+        cells:[teamCell(t),code(t),statusText(t.kind),roster.length,statusText(t.removal_pending?'removal pending':t.status),
           ...(showAttendanceCol?[<span key="att" className={'health-status '+(checkedIn?'health-ok':'leaderboard-unpublished')}>{checkedIn?'Checked in':'Pending'}</span>]:[]),
           problem,
           <div className="record-row-actions" key={t.id}>
             <RecordDialog title={t.name+' team profile'}>{teamDetail(t)}</RecordDialog>
-            {role==='admin'&&<DeleteRecord kind="team" id={t.id} name={t.name}/>}
+            {role==='admin'&&<DeleteRecord kind="team" id={t.id} name={t.name}
+              actionLabel={t.removal_pending?'Retry removal':t.status==='approved'?'Remove from event':'Remove registration'}/>}
           </div>],
       };
     })}
@@ -204,11 +211,15 @@ case 'registrations': {
       const paymentStatus=paidAt?'Completed':!registrationPayments?'Unavailable':
         registrationPayments.has(registration.id)||registration.status==='awaiting_payment'?'Pending':'No payment record';
       return {id:registration.id,searchText:code(registration),cells:[
-        code(registration),statusText(registration.kind),statusText(registration.status),
+        code(registration),statusText(registration.kind),statusText(registration.removal_pending?'removal pending':registration.status),
         <span key="payment" className={'health-status '+(paidAt?'health-ok':'health-attention')}
           title={paidAt?shown(paidAt,s.timezone):undefined}>{paymentStatus}</span>,
         <time key="requested" dateTime={registration.created_at}>{shown(registration.created_at,s.timezone)}</time>,
-        <RecordDialog key="detail" title={registration.name+' registration'}>{teamDetail(registration)}</RecordDialog>,
+        <div key="detail" className="record-row-actions">
+          <RecordDialog title={registration.name+' registration'}>{teamDetail(registration)}</RecordDialog>
+          <DeleteRecord kind="team" id={registration.id} name={registration.name}
+            actionLabel={registration.removal_pending?'Retry removal':registration.status==='approved'?'Remove from event':'Remove registration'}/>
+        </div>,
       ]};
     })}/>;
   break;

@@ -9,6 +9,7 @@ import {otpDigest,sendOtp} from '@/lib/email-otp';
 import {emailConfigured} from '@/lib/transactional-email';
 import {registrationFeePaise} from '@/lib/registration-payment';
 import {recordActivity} from '@/lib/activity';
+import {permanentlyRemovePortalRecords} from '@/lib/portal-removal';
 import {validateRegistration,registrationError,registrationAvailability} from '@/lib/registration-validation.mjs';
 import {validateMarks,evaluationError,parseJudgeLimit,isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
 import {parseTicketInput} from '@/lib/ticket-token.mjs';
@@ -329,12 +330,13 @@ const deleteRecordKind=z.enum(['team','problem','judge','attendance_marker','rou
 
 async function changeParticipantAccount(id:string,operation:'ban'|'unban'|'delete'){
   const service=adminClient();
-  const target=await service.from('profiles').select('account_deleted_at').eq('id',id).eq('role','participant').maybeSingle();
+  const target=await service.from('profiles').select('account_deleted_at,account_removal_pending').eq('id',id).eq('role','participant').maybeSingle();
   if(target.error){
     console.error('Could not read participant account status',target.error.code);
     return {error:'Account management is unavailable. Check that the database migration has been applied.'};
   }
   if(!target.data) return {error:'Participant account not found.'};
+  if(target.data.account_removal_pending) return {error:'Permanent removal is in progress. Retry removal from Users.'};
   if(target.data.account_deleted_at) return {error:operation==='delete'?null:'This account has already been deleted.'};
 
   const result=operation==='delete'
@@ -354,6 +356,7 @@ export async function manageParticipantAccount(idInput:string,operationInput:str
   const id=z.string().uuid().safeParse(idInput);
   const operation=z.enum(['ban','unban','delete']).safeParse(operationInput);
   if(!id.success||!operation.success) return {error:'Invalid participant account action.'};
+  if(operation.data==='delete') return removeFromAdmin(id.data,true);
   const result=await changeParticipantAccount(id.data,operation.data);
   if(!result.error){
     await recordActivity(user.id,'participant_account_'+operation.data,{id:id.data,kind:'participant'});
@@ -370,8 +373,26 @@ export async function deleteMyParticipantAccount(){
   return result;
 }
 
+async function removeFromAdmin(id:string,deleteAccount:boolean){
+  try{
+    await permanentlyRemovePortalRecords(id,deleteAccount);
+  }catch(error){
+    console.error('Permanent portal removal failed',error);
+    revalidatePath('/admin/users');
+    revalidatePath('/admin/registrations');
+    revalidatePath('/admin/teams');
+    return {error:'Removal could not finish. Please retry.'};
+  }
+  if(deleteAccount)revalidatePath('/admin/users');
+  revalidatePath('/admin/registrations');
+  revalidatePath('/admin/teams');
+  revalidatePath('/admin/dashboard');
+  revalidatePath('/admin/leaderboard');
+  revalidatePath('/participant','layout');
+  return {error:null};
+}
+
 const deleteTargets={
-  team:{table:'teams',section:'teams',blocked:'This team has submissions or scores. You can cancel its registration from View details.'},
   problem:{table:'problem_statements',section:'problem-statements',blocked:'Teams have already selected this problem statement. Their selections are still in place.'},
   judge:{table:'profiles',section:'judges',blocked:'This judge has linked activity that must be retained. Switch the judge to Inactive instead.'},
   attendance_marker:{table:'profiles',section:'attendance',blocked:'Could not delete this attendance marker. Switch the account to Inactive instead.'},
@@ -384,6 +405,7 @@ export async function deleteAdminRecord(kindInput:string,idInput:string){
   const kind=deleteRecordKind.safeParse(kindInput);
   const id=z.string().uuid().safeParse(idInput);
   if(!kind.success||!id.success) return {error:'Invalid record.'};
+  if(kind.data==='team') return removeFromAdmin(id.data,false);
   const target=deleteTargets[kind.data];
 
   if(kind.data==='judge'){
@@ -418,7 +440,6 @@ export async function deleteAdminRecord(kindInput:string,idInput:string){
 
   await recordActivity(user.id,kind.data+'_deleted',{id:id.data,kind:kind.data});
   revalidatePath('/admin/'+target.section);
-  if(kind.data==='team') revalidatePath('/admin/registrations');
   revalidatePath('/admin/dashboard');
   return {error:null};
 }
