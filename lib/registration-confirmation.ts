@@ -2,9 +2,9 @@ import {adminClient} from '@/lib/supabase';
 import {sendTransactionalEmail} from '@/lib/transactional-email';
 import {renderEmail} from '@/lib/email-template';
 import {generateEventTicketPdf} from '@/lib/ticket-pdf';
+import {generateRegistrationInvoice} from '@/lib/registration-invoice';
 
-// Called by the admin-only save action after the registration update commits.
-export async function deliverRegistrationConfirmation(teamId: string): Promise<void> {
+export async function deliverRegistrationConfirmation(teamId: string): Promise<boolean> {
   const client = adminClient();
   const deliveries = client.from('registration_confirmation_emails');
   const now = new Date();
@@ -17,7 +17,11 @@ export async function deliverRegistrationConfirmation(teamId: string): Promise<v
     .select('approval_id')
     .maybeSingle();
   if (error) throw error;
-  if (!delivery) return;
+  if (!delivery) {
+    const previous = await deliveries.select('accepted_at').eq('team_id', teamId).maybeSingle();
+    if (previous.error) throw previous.error;
+    return Boolean(previous.data?.accepted_at);
+  }
 
   let accepted = false;
   try {
@@ -28,7 +32,7 @@ export async function deliverRegistrationConfirmation(teamId: string): Promise<v
     ]);
     const team = teamResult.data;
     if (teamResult.error || !team) throw new Error('Registration unavailable.');
-    if (team.status !== 'approved') return;
+    if (team.status !== 'approved') return true;
 
     const {data: owner, error: ownerError} = await client
       .from('profiles')
@@ -55,16 +59,29 @@ export async function deliverRegistrationConfirmation(teamId: string): Promise<v
       timezone: settings?.timezone,
     });
     const ticketBase64 = Buffer.from(ticketBytes).toString('base64');
+    const payment = await client.from('registration_payments')
+      .select('order_id,payment_id,amount_paise,paid_at').eq('team_id', team.id).maybeSingle();
+    if (payment.error) throw payment.error;
+    const paid = payment.data?.payment_id ? payment.data : null;
+    const attachments = [{name: `${registrationId}-ticket.pdf`, content: ticketBase64}];
+    if (paid) {
+      const invoice = await generateRegistrationInvoice({
+        registrationId, event, email: owner.email, orderId: paid.order_id,
+        paymentId: paid.payment_id, paidAt: paid.paid_at, amountPaise: paid.amount_paise,
+      });
+      attachments.push({name: `${registrationId}-invoice.pdf`, content: Buffer.from(invoice).toString('base64')});
+    }
+    const invoiceNote = paid ? ' Your payment invoice is also attached.' : '';
 
     accepted = await sendTransactionalEmail({
       email: owner.email,
       subject: `${event} registration confirmed — Your event ticket`,
       textContent: [
         `Hi ${owner.name},`,
-        `Congratulations! Your registration for ${event} was approved and is now confirmed.`,
+        `Your registration for ${event} is confirmed.`,
         `Registration ID: ${registrationId}` + (team.kind === 'team' ? `\nTeam: ${team.name}` : ''),
         settings?.venue ? `Venue: ${settings.venue}` : '',
-        'Your official event ticket PDF with your check-in QR code is attached to this email. Please present it at the reception desk on event day to mark your attendance and unlock participation.',
+        'Your event ticket PDF with the check-in QR code is attached.' + invoiceNote + ' Please present the ticket at the reception desk.',
         `See you at ${event}!\nThe event organizing team`,
       ]
         .filter(Boolean)
@@ -74,21 +91,17 @@ export async function deliverRegistrationConfirmation(teamId: string): Promise<v
         intro:
           `Hi ${owner.name},\n\nCongratulations! Your registration for ${event} is confirmed.` +
           (team.kind === 'team' ? `\nTeam: ${team.name}` : '') +
-          '\n\nYour event ticket PDF (with QR code for reception check-in) is attached. Attendance check-in at the reception desk is required before participating.',
+          '\n\nYour event ticket PDF (with QR code for reception check-in) is attached.' + invoiceNote + ' Attendance check-in at the reception desk is required before participating.',
         label: 'Registration ID',
         value: registrationId,
         footer: 'Bring the attached PDF ticket on event day, or download it anytime from Hackportal.\nThe event organizing team',
       }),
-      attachments: [
-        {
-          name: `${registrationId}-ticket.pdf`,
-          content: ticketBase64,
-        },
-      ],
+      attachments,
       tag: 'registration-confirmation',
       idempotencyKey: delivery.approval_id,
     });
     if (!accepted) throw new Error('Email provider did not confirm acceptance.');
+    return true;
   } finally {
     const {error: saveError} = await client
       .from('registration_confirmation_emails')

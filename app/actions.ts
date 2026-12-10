@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { buildPublishedLeaderboard,calculate,leaderboardRoster,leaderboardSnapshot,parsePublishedLeaderboard } from '@/lib/ranking.mjs';
 import {otpDigest,sendOtp} from '@/lib/email-otp';
 import {deliverRegistrationConfirmation} from '@/lib/registration-confirmation';
+import {emailConfigured} from '@/lib/transactional-email';
+import {prepareRegistrationCheckout,registrationFeePaise,verifyCheckoutPayment} from '@/lib/registration-payment';
 import {recordActivity} from '@/lib/activity';
 import {validateRegistration,registrationError,registrationAvailability} from '@/lib/registration-validation.mjs';
 import {validateMarks,evaluationError,parseJudgeLimit,isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
@@ -60,27 +62,24 @@ export async function logout(){
 export async function reset(f:FormData){const c=await db();const {error}=await c.auth.resetPasswordForEmail(str(f,'email'),{redirectTo:process.env.NEXT_PUBLIC_SITE_URL+'/auth/callback?next=/reset-password'});if(error)throw new Error(error.message);redirect('/forgot-password?message=Check+your+email');}
 export async function password(f:FormData){const {client,user}=await authorize();const p=z.string().min(8).parse(str(f,'password'));fail((await client.auth.updateUser({password:p})).error);if(process.env.SUPABASE_SERVICE_ROLE_KEY)fail((await adminClient().from('profiles').update({must_change_password:false}).eq('id',user.id)).error);await recordActivity(user.id,'password_changed');redirect('/');}
 export async function register(f:FormData){
-  const {client}=await authorize('participant');
+  const {client,user}=await authorize('participant');
+  const fee=registrationFeePaise();
+  if(!fee||!process.env.RAZORPAY_KEY_ID||!process.env.RAZORPAY_KEY_SECRET||!process.env.RAZORPAY_WEBHOOK_SECRET||!emailConfigured()){
+    return {ok:false as const,error:'Registration payments are not configured yet. Contact the organizer.',fields:{}};
+  }
   let members:unknown;
   try{members=JSON.parse(str(f,'members'));}
   catch{return {ok:false as const,error:'Invalid registration details. Please try again.',fields:{}};}
   const parsed=validateRegistration({name:str(f,'name'),kind:str(f,'kind'),avatar:str(f,'avatar')||undefined,members});
   if(!parsed.ok)return parsed;
-  let {data,error}=await client.rpc('register_team',{
+  const {data,error}=await adminClient().rpc('start_paid_registration',{
+    participant_id:user.id,
     team_name:parsed.data.name,
     participation:parsed.data.kind,
     members:parsed.data.members,
     team_avatar:parsed.data.avatar,
+    fee_paise:fee,
   });
-  if(error&&['PGRST202','42883'].includes(error.code||'')){
-    const fallback=await client.rpc('register_team',{
-      team_name:parsed.data.name,
-      participation:parsed.data.kind,
-      members:parsed.data.members,
-    });
-    data=fallback.data;
-    error=fallback.error;
-  }
   if(error?.message==='Registration closed'){
     const {data:settings}=await client.from('event_settings')
       .select('registration_open,registration_start,registration_end,individual_allowed,team_allowed')
@@ -90,10 +89,60 @@ export async function register(f:FormData){
   }
   if(error||!data)return {ok:false as const,error:registrationError(error),fields:{}};
   revalidatePath('/participant/register');
+  return getRegistrationCheckout(String(data));
+}
+
+async function registrationPaid(teamId:string){
+  revalidatePath('/participant/register');
   revalidatePath('/participant/team');
   revalidatePath('/participant/dashboard');
-  revalidatePath('/participant/profile');
-  return {ok:true as const};
+  try{await deliverRegistrationConfirmation(teamId);}catch(error){
+    console.error('Registration confirmation delivery failed',error);
+  }
+}
+
+async function getRegistrationCheckout(teamId:string){
+  try{
+    const result=await prepareRegistrationCheckout(teamId);
+    if('processing' in result)return {ok:false as const,error:'Payment is being processed. Wait a moment, then try again.',fields:{}};
+    if('teamId' in result){
+      await registrationPaid(result.teamId);
+      return {ok:true as const,paid:true as const};
+    }
+    return {ok:true as const,paid:false as const,checkout:result.checkout};
+  }catch(error){
+    console.error('Could not prepare registration checkout',error);
+    return {ok:false as const,error:'Unable to open payment checkout. Please try again.',fields:{}};
+  }
+}
+
+export async function resumeRegistrationPayment(){
+  const {client,user}=await authorize('participant');
+  const result=await client.from('teams').select('id,status').eq('owner',user.id).maybeSingle();
+  if(!result.data||!['awaiting_payment','approved'].includes(result.data.status)){
+    return {ok:false as const,error:'No pending payment was found.',fields:{}};
+  }
+  return getRegistrationCheckout(result.data.id);
+}
+
+export async function finishRegistrationPayment(input:unknown){
+  const {user}=await authorize('participant');
+  const result=z.object({
+    razorpay_order_id:z.string().regex(/^order_[a-zA-Z0-9]+$/),
+    razorpay_payment_id:z.string().regex(/^pay_[a-zA-Z0-9]+$/),
+    razorpay_signature:z.string().regex(/^[a-fA-F0-9]{64}$/),
+  }).safeParse(input);
+  if(!result.success)return {ok:false};
+  try{
+    const payment=result.data;
+    const teamId=await verifyCheckoutPayment(payment.razorpay_order_id,payment.razorpay_payment_id,payment.razorpay_signature,user.id);
+    if(!teamId)return {ok:false};
+    await registrationPaid(teamId);
+    return {ok:true};
+  }catch(error){
+    console.error('Could not confirm registration payment',error);
+    return {ok:false};
+  }
 }
 
 export async function updateTeamAvatar(avatarId:string):Promise<{ok:true}|{ok:false;error:string}>{
@@ -155,7 +204,7 @@ export async function evaluate(f:FormData){
   for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/feedbacks','/admin/dashboard'])revalidatePath(path);
   return {ok:true as const,message:mode==='submit'?'Evaluation submitted. Marks have been saved to the admin leaderboard.':'Draft saved. Submit the evaluation to include marks in the leaderboard.'};
 }
-export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',round_judge_limit:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings',countdown:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string;code?:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
+export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',round_judge_limit:'rounds',registration:'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings',countdown:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string;code?:string}|null}={error:null};let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
 case 'problem':{const value={title:str(f,'title'),category:str(f,'category'),description:str(f,'description'),outcomes:str(f,'outcomes'),reference_url:str(f,'reference_url'),capacity:z.number().int().positive().parse(num(f,'capacity'))};if(id){result=await client.from('problem_statements').update(value).eq('id',id);}
 else{
   const created=await client.from('problem_statements').insert(value).select('id').single();
@@ -206,19 +255,18 @@ case 'round_judge_limit':{
   break;
 }
 case 'registration': {
-  const decision=section==='registrations'
-    ?z.enum(['approved','rejected']).safeParse(str(f,'status'))
-    :z.enum(['pending','approved','rejected','cancelled']).safeParse(str(f,'status'));
-  if(!decision.success) throw new Error('Choose a valid registration status and try again.');
-  const status=decision.data;
+  const status=z.enum(['pending','approved','rejected','cancelled']).parse(str(f,'status'));
   const teamId=z.string().uuid().parse(id);
+  const {data:current,error}=await client.from('teams').select('status').eq('id',teamId).single();
+  fail(error);
+  if(!current)throw new Error('Registration not found.');
+  if(current.status==='awaiting_payment'||(status!==current.status&&!['rejected','cancelled'].includes(status))){
+    throw new Error('Registrations are confirmed automatically by payment.');
+  }
   const changes={status,...(f.has('name')?{name:str(f,'name')}:{})};
-  let query=client.from('teams').update(changes).eq('id',teamId);
-  if(section==='registrations') query=query.eq('status','pending');
-  const update=await query.select('id').maybeSingle();
-  if(!update.error&&!update.data) throw new Error('This registration changed or is unavailable. Review the current status and try again.');
+  const update=await client.from('teams').update(changes).eq('id',teamId).eq('status',current.status).select('id').maybeSingle();
+  if(!update.error&&!update.data)throw new Error('This registration changed. Please review it and try again.');
   result=update;
-  sendRegistrationConfirmation=status==='approved'&&Boolean(update.data);
   break;
 }
 case 'assignment':result=await client.from('judge_assignments').upsert({round_id:str(f,'round_id'),judge_id:str(f,'judge_id')});break;
@@ -276,20 +324,10 @@ case 'countdown':{
 case 'settings':{const value:Record<string,string|number|boolean|null>={};for(const key of ['name','tagline','description','venue','email','timezone','rules','prizes','sponsors','timeline','faq'])value[key]=str(f,key);for(const key of ['registration_start','registration_end','event_date'])value[key]=date(f,key);value.min_team=num(f,'min_team');value.max_team=num(f,'max_team');result=await client.from('event_settings').update(value).eq('id',true);break;}
 case 'delete':{const table=z.enum(['problem_statements','rounds','announcements']).parse(str(f,'table'));result=await client.from(table).delete().eq('id',id);break;}
 default:throw new Error('Unknown action');}fail(result.error);await recordActivity(user.id,action,{id:createdRecordId||id||str(f,'round_id')||str(f,'team_id'),target:str(f,'title')||str(f,'name')||str(f,'scope')||undefined,status:action==='registration'?str(f,'status'):undefined});if(action==='round'||action==='round_judge_limit'||action==='assignment'||action==='remove_assignment'||action==='remove_eligibility'){runInBackground(async()=>{await syncPublishedLeaderboards(adminClient() as unknown as Awaited<ReturnType<typeof db>>);});}}catch(e){const message=e instanceof z.ZodError?(e.issues[0]?.message||'Please check the entered details.'):e instanceof Error?e.message:'Unable to save changes. Please try again.';redirect('/admin/'+section+'?error='+encodeURIComponent(message.slice(0,240))+(addingRecord?'&add=1':''));}revalidatePath('/admin/'+section);if(section==='rounds'){for(const p of ['/admin/evaluations','/admin/leaderboard','/participant/leaderboard','/judge/rounds','/judge/evaluations','/judge/submissions','/judge/dashboard'])revalidatePath(p);}if(section==='leaderboard')revalidatePath('/participant/leaderboard');if(section==='problem-statements'){revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');}if(action==='registration'){revalidatePath('/admin/teams');revalidatePath('/admin/registrations');revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');}if(action==='settings'){revalidateTag('public-event-settings');revalidatePath('/');}revalidatePath('/admin/dashboard');
-if(sendRegistrationConfirmation){
-  try{await deliverRegistrationConfirmation(id);}
-  catch{
-    redirect('/admin/'+section+'?error='+encodeURIComponent('Registration approved. Email delivery could not be confirmed. Open the team’s details in Teams and save the approved status again to retry.'));
-  }
-}
-if(action==='registration'&&section==='registrations'){
-  const search=str(f,'search');
-  redirect('/admin/registrations'+(search?'?'+new URLSearchParams({search}):''));
-}
 if(createdRecordId)redirect('/admin/'+section+'?added='+createdRecordId);if(action==='override')redirect('/admin/leaderboard');}
 
 const roundSwitch=z.enum(['published','submissions_open','evaluation_open','completed']);
-const settingsSwitch=z.enum(['registration_open','individual_allowed','team_allowed','approval_required','allow_edit','selection_open','allow_change','countdown_published']);
+const settingsSwitch=z.enum(['registration_open','individual_allowed','team_allowed','allow_edit','selection_open','allow_change','countdown_published']);
 
 export async function saveAdminToggle(group:string,id:string|undefined,field:string,enabled:boolean){
   const {client,user}=await authorize('admin');

@@ -1,6 +1,6 @@
 import {notFound,redirect} from 'next/navigation';
 import Link from 'next/link';
-import {Check,X} from 'lucide-react';
+import {registrationFeePaise} from '@/lib/registration-payment';
 import {adminClient,authorize} from '@/lib/supabase';
 import {saveAdmin} from '@/app/actions';
 import {isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
@@ -36,7 +36,7 @@ type Row=Record<string,any>;
 const code=(t:Row)=>'HACK-'+String(t.number).padStart(4,'0');
 const dt=(s:string)=>s?new Date(new Date(s).getTime()+19800000).toISOString().slice(0,16):'';
 const shown=(s:string,tz='Asia/Kolkata')=>s?new Date(s).toLocaleString('en-IN',{timeZone:tz}):'Not scheduled';
-const statusText=(s:string)=><span className="status-text">{s}</span>;
+const statusText=(s:string)=><span className="status-text">{s.replaceAll('_',' ')}</span>;
 const empty=(s:string)=><div className="card"><EmptyState>{s}</EmptyState></div>;
 const opts=(rows:Row[],key='name')=>rows.map(r=>[r.id,String(r[key])] as [string,string]);
 export const dynamic='force-dynamic';
@@ -124,7 +124,7 @@ const attendanceGateNotice=role==='participant'&&team?.status==='approved'&&!isC
 const moduleHref='/' + role + '/' + section;
 const searchValue=typeof q.search==='string'?q.search:'';
 const roundOptions: [string,string][]=[['','All rounds'],...opts(rounds.slice().sort((a,b)=>a.position-b.position))];
-const teamStatuses=['pending','approved','rejected','cancelled'];
+const teamStatuses=['awaiting_payment','pending','approved','rejected','cancelled'];
 const statusFilter={
   name:'status',label:'Registration status',
   value:teamStatuses.includes(q.status)?q.status:'',
@@ -149,7 +149,7 @@ function teamDetail(t:Row){const roster=members.filter(m=>m.team_id===t.id);cons
  <dl className="team-overview"><div><dt>Registration status</dt><dd className="team-status">{t.status}</dd></div><div><dt>Participation</dt><dd className="team-status">{t.kind}</dd></div><div><dt>Team members</dt><dd>{roster.length}</dd></div><div><dt>Problem statement</dt><dd>{selected}</dd></div>{['admin','attendance','participant'].includes(role)&&<div><dt>Event attendance</dt><dd>{checkIn?'Checked in · '+shown(checkIn.checked_in_at,s.timezone):'Not checked in'}</dd></div>}</dl>
  {role==='participant'&&section==='team'&&<TeamAvatarEditor currentAvatar={t.avatar} teamName={t.name} kind={t.kind}/>}
  <div className="team-roster stack"><h3>Members</h3><Table headers={['Name','Email','Mobile number','College','Department','Year','Roll number']} rows={roster.map(m=>[m.name,m.email,m.phone,m.college,m.department,m.year,m.roll])}/></div>
- {role==='admin'&&section==='teams'&&<div className="team-management stack"><h3>Manage registration</h3><AdminForm action="registration" id={t.id}><Field name="name" label="Team name" value={t.name}/><Select name="status" label="Registration status" value={t.status} options={['pending','approved','rejected','cancelled'].map(x=>[x,x])}/></AdminForm></div>}
+ {role==='admin'&&section==='teams'&&t.status!=='awaiting_payment'&&<div className="team-management stack"><h3>Manage registration</h3><AdminForm action="registration" id={t.id}><Field name="name" label="Team name" value={t.name}/><Select name="status" label="Registration status" value={t.status} options={[t.status,'rejected','cancelled'].filter((status,index,all)=>all.indexOf(status)===index).map(x=>[x,x])}/></AdminForm></div>}
  {role==='admin'&&section==='attendance'&&checkIn&&<div className="team-management stack"><h3>Attendance control</h3><UndoAttendance teamId={t.id}/></div>}
  </section>;}
 const showAttendanceCol=role==='admin'||role==='attendance';
@@ -186,47 +186,25 @@ const roundControls=[
 ];
 const registrationControls=[
   ['registration_open','Registration open'],['individual_allowed','Allow individuals'],
-  ['team_allowed','Allow teams'],['approval_required','Require approval'],['allow_edit','Allow edits'],
+  ['team_allowed','Allow teams'],['allow_edit','Allow edits'],
 ];
 function submissionView(sub:Row){const attachments=files.filter(f=>f.submission_id===sub.id);return <div className="stack"><div className="row"><h2>{sub.title}</h2>{statusText(sub.status)}</div><div><span className="muted">Project description</span><p style={{whiteSpace:'pre-wrap'}}>{sub.description}</p></div>{sub.links&&<div className="stack"><span className="muted">Project links</span>{String(sub.links).split(/\r?\n/).filter(Boolean).map((link,i)=>link.trim().startsWith('https://')||link.trim().startsWith('http://')?<a key={i} className="file" href={link.trim()} target="_blank" rel="noreferrer">{link}</a>:<p key={i}>{link}</p>)}</div>}<div className="stack"><h3>Attachments ({attachments.length})</h3>{attachments.length?attachments.map(f=><div className="row" key={f.id} style={{justifyContent:'space-between',border:'1px solid #e2e8f0',padding:12,borderRadius:8}}><div><strong>{f.name}</strong><p className="muted">{Math.max(1,Math.round(Number(f.size_bytes)/1024))} KB</p></div><div className="row"><a className="btn secondary" href={'/api/files/'+f.id} target="_blank" rel="noreferrer">Open file</a><a className="btn secondary" href={'/api/files/'+f.id+'?download=1'}>Download</a></div></div>):<p>No attachments submitted.</p>}</div></div>}
 let body:React.ReactNode;
-if(role==='admin')switch(section){case 'dashboard':body=<><Metrics items={[["Participant accounts",profiles.filter(p=>p.role==='participant').length],['Registered participants',members.length],['Teams',teams.length],['Pending approvals',teams.filter(t=>t.status==='pending').length],['Published problems',problems.filter(p=>p.published).length],['Active rounds',rounds.filter(r=>r.submissions_open&&r.published).length],['Judges',judges.length],['Submissions',submissions.length],['Evaluations',evaluations.filter(e=>e.submitted).length]]}/><div className="grid"><section className="card stack"><h2>Problem occupancy</h2>{problems.map(p=><div className="stack" key={p.id}><div className="row"><span>{p.title}</span><span>{occupation(p.id)}/{p.capacity}</span></div><div className="progress"><div style={{width:`${Math.min(100,occupation(p.id)/p.capacity*100)}%`}}/></div></div>)}{!problems.length&&<p>No problem statements created.</p>}</section><section className="card stack"><h2>Upcoming deadlines</h2>{rounds.filter(r=>new Date(r.deadline)>new Date()).map(r=><p key={r.id}>{r.name} · {shown(r.deadline,s.timezone)}</p>)}{!rounds.length&&<p>No rounds created.</p>}</section></div></>;break;
+if(role==='admin')switch(section){case 'dashboard':body=<><Metrics items={[["Participant accounts",profiles.filter(p=>p.role==='participant').length],['Registered participants',members.filter(member=>teams.some(team=>team.id===member.team_id&&team.status==='approved')).length],['Teams',teams.filter(team=>team.status==='approved').length],['Awaiting payment',teams.filter(t=>t.status==='awaiting_payment').length],['Published problems',problems.filter(p=>p.published).length],['Active rounds',rounds.filter(r=>r.submissions_open&&r.published).length],['Judges',judges.length],['Submissions',submissions.length],['Evaluations',evaluations.filter(e=>e.submitted).length]]}/><div className="grid"><section className="card stack"><h2>Problem occupancy</h2>{problems.map(p=><div className="stack" key={p.id}><div className="row"><span>{p.title}</span><span>{occupation(p.id)}/{p.capacity}</span></div><div className="progress"><div style={{width:`${Math.min(100,occupation(p.id)/p.capacity*100)}%`}}/></div></div>)}{!problems.length&&<p>No problem statements created.</p>}</section><section className="card stack"><h2>Upcoming deadlines</h2>{rounds.filter(r=>new Date(r.deadline)>new Date()).map(r=><p key={r.id}>{r.name} · {shown(r.deadline,s.timezone)}</p>)}{!rounds.length&&<p>No rounds created.</p>}</section></div></>;break;
 case 'registrations': {
-  const requests=teams.filter(team=>team.status==='pending')
-    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
-  body=<RecordsTable label="Registration requests"
-    columns={['Registration ID','Participation','Requested date and time','Actions']}
-    href={moduleHref} search={{value:searchValue,placeholder:'Search by registration ID…'}}
-    emptyMessage="No pending registration requests."
-    records={requests.map(request=>{
-      const registrationId=code(request);
-      return {
-        id:request.id,searchText:registrationId,
-        cells:[
-          registrationId,statusText(request.kind),
-          <time key="requested" dateTime={request.created_at}>{shown(request.created_at,s.timezone)}</time>,
-          <div key={request.id} className="record-row-actions">
-            <RecordDialog title={request.name+' registration'}>{teamDetail(request)}</RecordDialog>
-            <div className="request-decisions" role="group" aria-label={'Decision for '+registrationId}>
-              {[
-                {status:'approved',label:'Approve',Icon:Check,className:'secondary request-approve'},
-                {status:'rejected',label:'Reject',Icon:X,className:'danger'},
-              ].map(({status,label,Icon,className})=><form key={status} action={saveAdmin}>
-                <input type="hidden" name="action" value="registration"/>
-                <input type="hidden" name="source" value="requests"/>
-                <input type="hidden" name="id" value={request.id}/>
-                <input type="hidden" name="status" value={status}/>
-                <input type="hidden" name="search" value={searchValue}/>
-                <PendingButton type="submit" className={'btn request-decision '+className}
-                  title={label+' request'} aria-label={label+' '+registrationId}>
-                  <Icon size={17} aria-hidden="true"/>
-                </PendingButton>
-              </form>)}
-            </div>
-          </div>,
-        ],
-      };
-    })}/>;
+  const registrations=teams.slice().sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
+  body=<RecordsTable label="Registrations"
+    columns={['Registration ID','Participation','Status','Submitted','Actions']}
+    href={moduleHref} search={{value:searchValue,placeholder:'Search by registration ID.'}}
+    emptyMessage="No registrations yet."
+    records={registrations.map(registration=>({
+      id:registration.id,searchText:code(registration),
+      cells:[
+        code(registration),statusText(registration.kind),statusText(registration.status.replaceAll('_',' ')),
+        <time key="requested" dateTime={registration.created_at}>{shown(registration.created_at,s.timezone)}</time>,
+        <RecordDialog key="detail" title={registration.name+' registration'}>{teamDetail(registration)}</RecordDialog>,
+      ],
+    }))}/>;
   break;
 }
 case 'teams':body=teamList;break;
@@ -662,15 +640,18 @@ const participantTeamBanner=team?(
     <Link className="records-action" href="/participant/team">View team</Link>
   </div>
 ):null;
-switch(section){case 'dashboard':body=<><section className="card stack"><div className="team-identity-inline">{team&&<TeamAvatar avatarId={team.avatar} teamName={team.name} size="lg"/>}<div className="stack" style={{gap:4}}><h2>Welcome, {profile.name}</h2><p>{team?`${code(team)} · ${team.name} · ${team.status}`:'You have not registered for the hackathon yet.'}</p></div></div><div className="row" style={{justifyContent:'flex-start'}}><Link className="btn" href={team?'/participant/problem-statements':'/participant/register'}>{team?'View problem statements':'Register for Hackathon'}</Link>{team?.status==='approved'&&<a className="btn secondary" href={'/api/ticket/'+team.id}>Download ticket PDF</a>}</div></section>{attendanceGateNotice}<Metrics items={[["Registration",team?.status||'Not registered'],['Event check-in',team?.status==='approved'?(isCheckedIn?'Checked in':'Pending'):'—'],['Eligible rounds',rounds.length],['Submissions',submissions.length]]}/><section className="card stack"><h2>Selected problem</h2><p>{problemName(selections[0]?.problem_id)}</p><h2>Published problem statements</h2>{statusText(s.selection_open?'Selection open':'View only')}{problems.filter(p=>p.published).map(p=><div key={p.id} className="row"><span>{p.title} · {p.category}</span><span className="muted">{Math.max(0,p.capacity-occupation(p.id))} slots</span></div>)}{!problems.some(p=>p.published)&&<p>No published problem statements yet.</p>}<Link className="btn secondary" href="/participant/problem-statements">View problem statements</Link><h2>Upcoming rounds</h2>{rounds.map(r=><p key={r.id}>{r.name} · {shown(r.deadline,s.timezone)}</p>)}</section>{announcementsView}</>;break;
-case 'register':{const availability=registrationAvailability(s);body=team?<RecordsTable label="Registration"
+switch(section){case 'dashboard':body=<><section className="card stack"><div className="team-identity-inline">{team&&<TeamAvatar avatarId={team.avatar} teamName={team.name} size="lg"/>}<div className="stack" style={{gap:4}}><h2>Welcome, {profile.name}</h2><p>{team?`${code(team)} · ${team.name} · ${team.status.replaceAll('_',' ')}`:'You have not registered for the hackathon yet.'}</p></div></div><div className="row" style={{justifyContent:'flex-start'}}><Link className="btn" href={team&&team.status!=='awaiting_payment'?'/participant/problem-statements':'/participant/register'}>{team?.status==='awaiting_payment'?'Resume payment':team?'View problem statements':'Register for Hackathon'}</Link>{team?.status==='approved'&&<a className="btn secondary" href={'/api/ticket/'+team.id}>Download ticket PDF</a>}</div></section>{attendanceGateNotice}<Metrics items={[["Registration",team?.status||'Not registered'],['Event check-in',team?.status==='approved'?(isCheckedIn?'Checked in':'Pending'):'—'],['Eligible rounds',rounds.length],['Submissions',submissions.length]]}/><section className="card stack"><h2>Selected problem</h2><p>{problemName(selections[0]?.problem_id)}</p><h2>Published problem statements</h2>{statusText(s.selection_open?'Selection open':'View only')}{problems.filter(p=>p.published).map(p=><div key={p.id} className="row"><span>{p.title} · {p.category}</span><span className="muted">{Math.max(0,p.capacity-occupation(p.id))} slots</span></div>)}{!problems.some(p=>p.published)&&<p>No published problem statements yet.</p>}<Link className="btn secondary" href="/participant/problem-statements">View problem statements</Link><h2>Upcoming rounds</h2>{rounds.map(r=><p key={r.id}>{r.name} · {shown(r.deadline,s.timezone)}</p>)}</section>{announcementsView}</>;break;
+case 'register':{
+  const availability=registrationAvailability(s);
+  const registrationProps={profile:{name:profile.name,email:profile.email,phone:profile.phone||''},min:s.min_team,max:s.max_team,individual:s.individual_allowed,team:s.team_allowed,feePaise:registrationFeePaise()};
+  body=team?.status==='awaiting_payment'?<Registration {...registrationProps} pendingPayment/>:team?<RecordsTable label="Registration"
   columns={['Team or participant','Registration ID','Participation','Status','Actions']}
   records={[{id:team.id,cells:[teamCell(team),code(team),statusText(team.kind),statusText(team.status),
     <Link className="records-action" key="team" href="/participant/team">View my team</Link>]}]}/>
   :availability.open
-    ?<Registration profile={{name:profile.name,email:profile.email,phone:profile.phone||''}} min={s.min_team} max={s.max_team} individual={s.individual_allowed} team={s.team_allowed}/>
+    ?<Registration {...registrationProps}/>
     :empty(availability.message);break;}
-case 'team':body=team?teamDetail(team):empty('Register first to create your team.');break;
+case 'team':body=team?.status==='awaiting_payment'?<section className="card stack"><h2>Awaiting payment</h2><Link className="btn" href="/participant/register">Resume payment</Link></section>:team?teamDetail(team):empty('Register first to create your team.');break;
 case 'problem-statements':body=<>{participantTeamBanner}{attendanceGateNotice}<div className="problem-grid">{problems.filter(p=>p.published).map(p=><article className="card problem-card" key={p.id}><div className="problem-card-head"><h2>{p.title}</h2>{p.category&&<p className="card-meta">{p.category}</p>}</div><p className="card-description">{p.description}</p>{p.outcomes&&<div className="card-outcome"><h3>Expected outcomes</h3><p>{p.outcomes}</p></div>}{p.reference_url&&<a className="file" href={p.reference_url}>Reference material</a>}<div className="problem-capacity"><div className="row"><span>{occupation(p.id)>=p.capacity?'No slots available':'Available slots'}</span><strong>{Math.max(0,p.capacity-occupation(p.id))} / {p.capacity}</strong></div><div className="progress"><div style={{width:`${Math.min(100,occupation(p.id)/Math.max(1,p.capacity)*100)}%`}}/></div></div><div className="card-actions"><SelectionForm id={p.id} selected={selections[0]?.problem_id===p.id} open={s.selection_open} disabled={team?.status!=='approved'||!isCheckedIn||!s.selection_open||occupation(p.id)>=p.capacity||!!selections.length&&!s.allow_change||selections[0]?.problem_id===p.id}/></div></article>)}{!problems.length&&empty('Problem statements have not been published yet.')}</div></>;break;
 case 'rounds':body=<>{participantTeamBanner}{attendanceGateNotice}{rounds.map(r=>{const sub=submissions.find(x=>x.round_id===r.id);const open=isCheckedIn&&r.submissions_open&&new Date(r.starts_at)<=new Date()&&new Date(r.deadline)>=new Date()&&!r.completed;return <section className="card stack" key={r.id}><div className="row"><h2>{r.name}</h2>{statusText(open?'open':'locked')}</div><p>{r.instructions}</p><p>Deadline: {shown(r.deadline,s.timezone)} · Max marks: {r.max_marks}</p>{sub&&submissionView(sub)}{open&&<Submission round={r} existing={sub}/>}</section>;})}{!rounds.length&&empty('No eligible rounds have been published yet.')}</>;break;
 case 'submissions':body=<>{participantTeamBanner}{attendanceGateNotice}<RecordsTable label="My submissions"
