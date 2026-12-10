@@ -49,7 +49,15 @@ async function systemNotice(n: PortalNotice, role: string, userId: string) {
   }
 }
 
-export default function NotificationCenter({role, userId}: {role: string; userId: string}) {
+export default function NotificationCenter({
+  role,
+  userId,
+  accountCreatedAt,
+}: {
+  role: string;
+  userId: string;
+  accountCreatedAt?: string | null;
+}) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const announcementDialog = useRef<HTMLDialogElement>(null);
@@ -94,18 +102,25 @@ export default function NotificationCenter({role, userId}: {role: string; userId
       }
       loading = true;
       try {
-        const {data, error} = await c
+        let query = c
           .from('portal_notifications')
           .select('id,kind,title,body,section,created_at,notification_reads(read_at)')
           .order('created_at', {ascending: false})
           .limit(60);
+        if (accountCreatedAt) {
+          query = query.gte('created_at', accountCreatedAt);
+        }
+        const {data, error} = await query;
         if (disposed) return;
         if (error) {
           setError('Notifications are not available yet.');
           return;
         }
         setError('');
-        const next = (data || []) as PortalNotice[];
+        const cutoffMs = accountCreatedAt ? Date.parse(accountCreatedAt) : Number.NaN;
+        const next = ((data || []) as PortalNotice[]).filter(
+          (n) => Number.isNaN(cutoffMs) || Date.parse(n.created_at) >= cutoffMs,
+        );
         const latestAnnouncement = first ? next.find(n => n.kind === 'announcement') : undefined;
         const popupBatch: PortalNotice[] = [];
         for (const n of next) {
@@ -162,7 +177,7 @@ export default function NotificationCenter({role, userId}: {role: string; userId
       void c.removeChannel(channel);
       refreshRef.current = () => {};
     };
-  }, [role, userId]);
+  }, [role, userId, accountCreatedAt]);
 
   useEffect(() => {
     const modal = announcementDialog.current;

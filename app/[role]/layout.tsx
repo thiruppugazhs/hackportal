@@ -28,5 +28,5 @@ export default async function RoleLayout({children,params}:{children:React.React
       evaluatedAt:row.evaluated_at,
     }));
   }
-  return <WorkspaceShell role={role} userId={user.id} name={profile.name} avatarUrl={(profile.avatar_url as string|null|undefined)??null} event={settings?.name||'Hackportal'} pendingFeedbacks={pendingFeedbacks}>{children}</WorkspaceShell>;
+  return <WorkspaceShell role={role} userId={user.id} name={profile.name} avatarUrl={(profile.avatar_url as string|null|undefined)??null} accountCreatedAt={(profile.created_at as string|null|undefined)??null} showWelcome={!profile.welcome_seen_at} event={settings?.name||'Hackportal'} pendingFeedbacks={pendingFeedbacks}>{children}</WorkspaceShell>;
 }

@@ -1,5 +1,5 @@
 'use server';
-import { db,authorize,adminClient,roleHome } from '@/lib/supabase';
+import { db,authorize,adminClient,roleHome,stampDailySession,clearDailySession } from '@/lib/supabase';
 import { redirect } from 'next/navigation';
 import { revalidatePath,revalidateTag } from 'next/cache';
 import { after } from 'next/server';
@@ -29,7 +29,7 @@ function runInBackground(task:()=>Promise<unknown>){
     void task().catch(()=>{});
   }
 }
-export async function login(f:FormData){const c=await db();const {data,error}=await c.auth.signInWithPassword({email:str(f,'email'),password:String(f.get('password')||'')});if(error)redirect('/login?error='+encodeURIComponent(error.message==='fetch failed'?'Unable to connect to Supabase. Check your internet connection and project settings.':error.message));const result=await c.from('profiles').select('role,active,must_change_password,email_verified').eq('id',data.user.id).single();if(result.error||!result.data?.active||(result.data.role==='participant'&&!result.data.email_verified)){await c.auth.signOut();redirect('/login?error='+encodeURIComponent(result.error?'Your account profile is unavailable. Ask the organizer to check the database setup.':'Your account is inactive or email verification is incomplete.'));}await recordActivity(data.user.id,'signed_in');redirect(result.data.role==='admin'&&result.data.must_change_password?'/reset-password':roleHome(result.data.role));}
+export async function login(f:FormData){await clearDailySession();const c=await db();const {data,error}=await c.auth.signInWithPassword({email:str(f,'email'),password:String(f.get('password')||'')});if(error)redirect('/login?error='+encodeURIComponent(error.message==='fetch failed'?'Unable to connect to Supabase. Check your internet connection and project settings.':error.message));const result=await c.from('profiles').select('role,active,must_change_password,email_verified').eq('id',data.user.id).single();if(result.error||!result.data?.active||(result.data.role==='participant'&&!result.data.email_verified)){await c.auth.signOut();await clearDailySession();redirect('/login?error='+encodeURIComponent(result.error?'Your account profile is unavailable. Ask the organizer to check the database setup.':'Your account is inactive or email verification is incomplete.'));}await stampDailySession();await recordActivity(data.user.id,'signed_in');redirect(result.data.role==='admin'&&result.data.must_change_password?'/reset-password':roleHome(result.data.role));}
 export async function requestSignupOtp(f:FormData){const email=z.string().email().safeParse(str(f,'email').toLowerCase());if(!email.success)return {error:'Enter a valid email address'};return sendOtp(email.data,'signup',email.data);}
 export async function signup(f:FormData){
   const parsed=z.object({name:z.string().min(2),email:z.string().email(),phone:z.string().min(7),password:z.string().min(8),otp:z.string().regex(/^\d{6}$/)}).safeParse(Object.fromEntries(f));
@@ -45,9 +45,11 @@ export async function signup(f:FormData){
   const result=await service.from('profiles').update({email_verified:true}).eq('id',data.user.id).eq('role','participant').select('id').single();
   if(result.error)return {error:'Account created but verification could not be recorded. Contact the organizer.'};
   await recordActivity(data.user.id,'account_created');
+  await clearDailySession();
   const client=await db();
   const signedIn=await client.auth.signInWithPassword({email:v.email,password:v.password});
   if(!signedIn.error){
+    await stampDailySession();
     await recordActivity(data.user.id,'signed_in');
     return {ok:true,redirectTo:'/participant/dashboard'};
   }
@@ -57,8 +59,18 @@ export async function logout(){
   const client=await db();
   const {data}=await client.auth.getClaims();
   const {error}=await client.auth.signOut();
+  await clearDailySession();
   if(!error&&data?.claims?.sub) await recordActivity(data.claims.sub,'signed_out');
   redirect('/');
+}
+export async function markWelcomeSeen(){
+  const {user}=await authorize();
+  try{
+    await adminClient().from('profiles').update({welcome_seen_at:new Date().toISOString()}).eq('id',user.id).is('welcome_seen_at',null);
+  }catch{
+    /* Ignore if migration 022 has not been applied yet; client localStorage also records dismissal. */
+  }
+  return {ok:true};
 }
 export async function reset(f:FormData){const c=await db();const {error}=await c.auth.resetPasswordForEmail(str(f,'email'),{redirectTo:process.env.NEXT_PUBLIC_SITE_URL+'/auth/callback?next=/reset-password'});if(error)throw new Error(error.message);redirect('/forgot-password?message=Check+your+email');}
 export async function password(f:FormData){const {client,user}=await authorize();const p=z.string().min(8).parse(str(f,'password'));fail((await client.auth.updateUser({password:p})).error);if(process.env.SUPABASE_SERVICE_ROLE_KEY)fail((await adminClient().from('profiles').update({must_change_password:false}).eq('id',user.id)).error);await recordActivity(user.id,'password_changed');redirect('/');}
