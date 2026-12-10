@@ -19,7 +19,7 @@ export default function HackathonCountdown() {
     const readDeadline = async () => {
       const revision = ++request;
       const {data, error} = await client.from('event_settings')
-        .select('countdown_ends_at').eq('id', true).maybeSingle();
+        .select('countdown_ends_at').eq('id', true).eq('countdown_published', true).maybeSingle();
       if (error || disposed || revision !== request) return;
       const deadline = Date.parse(data?.countdown_ends_at ?? '');
       setNow(Date.now());

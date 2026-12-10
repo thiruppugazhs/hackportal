@@ -269,7 +269,8 @@ case 'announcement': {
 }
 case 'countdown':{
  const endsAt=date(f,'countdown_ends_at');
- result=await client.from('event_settings').update({countdown_ends_at:endsAt}).eq('id',true).select('id').single();
+ const changes=endsAt===null?{countdown_ends_at:null,countdown_published:false}:{countdown_ends_at:endsAt};
+ result=await client.from('event_settings').update(changes).eq('id',true).select('id').single();
  break;
 }
 case 'settings':{const value:Record<string,string|number|boolean|null>={};for(const key of ['name','tagline','description','venue','email','timezone','rules','prizes','sponsors','timeline','faq'])value[key]=str(f,key);for(const key of ['registration_start','registration_end','event_date'])value[key]=date(f,key);value.min_team=num(f,'min_team');value.max_team=num(f,'max_team');result=await client.from('event_settings').update(value).eq('id',true);break;}
@@ -288,7 +289,7 @@ if(action==='registration'&&section==='registrations'){
 if(createdRecordId)redirect('/admin/'+section+'?added='+createdRecordId);if(action==='override')redirect('/admin/leaderboard');}
 
 const roundSwitch=z.enum(['published','submissions_open','evaluation_open','completed']);
-const settingsSwitch=z.enum(['registration_open','individual_allowed','team_allowed','approval_required','allow_edit','selection_open','allow_change']);
+const settingsSwitch=z.enum(['registration_open','individual_allowed','team_allowed','approval_required','allow_edit','selection_open','allow_change','countdown_published']);
 
 export async function saveAdminToggle(group:string,id:string|undefined,field:string,enabled:boolean){
   const {client,user}=await authorize('admin');
@@ -305,7 +306,14 @@ export async function saveAdminToggle(group:string,id:string|undefined,field:str
     case 'settings': {
       section='settings';
       const key=settingsSwitch.parse(field);
-      result=await client.from('event_settings').update({[key]:value}).eq('id',true).select('id').single();
+      const update=client.from('event_settings').update({[key]:value}).eq('id',true);
+      if(key==='countdown_published'&&value){
+        const published=await update.not('countdown_ends_at','is',null).select('id').maybeSingle();
+        if(!published.error&&!published.data)return {error:'Save a countdown end time before publishing.'};
+        result=published;
+      }else{
+        result=await update.select('id').single();
+      }
       break;
     }
     case 'judge': {
