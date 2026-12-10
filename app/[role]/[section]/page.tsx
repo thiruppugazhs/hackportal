@@ -1,7 +1,7 @@
 import {notFound,redirect} from 'next/navigation';
 import Link from 'next/link';
 import {loadRegistrationPaymentStatuses,registrationFeePaise} from '@/lib/registration-payment';
-import {defaultReportDates} from '@/lib/overall-report';
+import {defaultReportDates,loadOverallReport,parseReportRange} from '@/lib/overall-report';
 import {adminClient,authorize} from '@/lib/supabase';
 import {saveAdmin} from '@/app/actions';
 import {isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
@@ -46,7 +46,9 @@ export default async function Workspace({params,searchParams}:{params:Promise<{r
 if(role==='admin'&&section==='users')return <ParticipantAccounts client={client} query={q}/>;
 if(role==='admin'&&section==='reports'){
   const dates=defaultReportDates();
-  return <AdminReports initialStart={dates.start} initialEnd={dates.end}/>;
+  const initialRange=parseReportRange(dates.start,dates.end)!;
+  const initialReport=await loadOverallReport(client,initialRange).catch(()=>null);
+  return <AdminReports initialStart={dates.start} initialEnd={dates.end} initialReport={initialReport}/>;
 }
 if(section==='profile'){
   if(role==='participant'){
