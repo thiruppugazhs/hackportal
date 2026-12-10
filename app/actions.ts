@@ -16,6 +16,7 @@ import {parseTicketInput} from '@/lib/ticket-token.mjs';
 import {isValidTeamAvatar} from '@/lib/team-avatars.mjs';
 import {validateFeedbackSubmission} from '@/lib/feedback.mjs';
 import {isValidSupportStatus,validateAdminName,validateAvatarFile,validateNewSupportTicket,validateSupportReply} from '@/lib/support.mjs';
+import {loadEventLibraryFolderDetail,type EventLibraryFolderDetail,type EventLibraryStatus} from '@/lib/event-library';
 const str=(f:FormData,k:string)=>String(f.get(k)||'').trim();
 const num=(f:FormData,k:string)=>Number(str(f,k));
 const check=(f:FormData,k:string)=>f.get(k)==='on';
@@ -268,10 +269,10 @@ case 'countdown':{
  result=await client.from('event_settings').update(changes).eq('id',true).select('id').single();
  break;
 }
-case 'settings':{const value:Record<string,string|number|boolean|null>={};for(const key of ['name','tagline','description','venue','email','timezone','rules','prizes','sponsors','timeline','faq'])value[key]=str(f,key);for(const key of ['registration_start','registration_end','event_date'])value[key]=date(f,key);value.min_team=num(f,'min_team');value.max_team=num(f,'max_team');result=await client.from('event_settings').update(value).eq('id',true);break;}
+case 'settings':{const value:Record<string,string|number|boolean|null>={};for(const key of ['name','tagline','description','venue','email','timezone','rules','prizes','sponsors','timeline','faq'])value[key]=str(f,key);for(const key of ['registration_start','registration_end','event_date'])value[key]=date(f,key);value.min_team=num(f,'min_team');value.max_team=num(f,'max_team');if(String(value.name||'').trim().length<2)throw new Error('Enter an event name (at least 2 characters).');const created=await adminClient().rpc('create_library_event',{new_settings:value});if(created.error){if(['PGRST202','42883','42P01'].includes(created.error.code||'')){result=await client.from('event_settings').update(value).eq('id',true);}else{result={error:created.error};}}else{createdRecordId=String(created.data||'');result={error:null};}break;}
 case 'delete':{const table=z.enum(['problem_statements','rounds','announcements']).parse(str(f,'table'));result=await client.from(table).delete().eq('id',id);break;}
-default:throw new Error('Unknown action');}fail(result.error);await recordActivity(user.id,action,{id:createdRecordId||id||str(f,'round_id')||str(f,'team_id'),target:str(f,'title')||str(f,'name')||str(f,'scope')||undefined,status:action==='registration'?str(f,'status'):undefined});if(action==='round'||action==='round_judge_limit'||action==='assignment'||action==='remove_assignment'||action==='remove_eligibility'){runInBackground(async()=>{await syncPublishedLeaderboards(adminClient() as unknown as Awaited<ReturnType<typeof db>>);});}}catch(e){const message=e instanceof z.ZodError?(e.issues[0]?.message||'Please check the entered details.'):e instanceof Error?e.message:'Unable to save changes. Please try again.';redirect('/admin/'+section+'?error='+encodeURIComponent(message.slice(0,240))+(addingRecord?'&add=1':''));}revalidatePath('/admin/'+section);if(section==='rounds'){for(const p of ['/admin/evaluations','/admin/leaderboard','/participant/leaderboard','/judge/rounds','/judge/evaluations','/judge/submissions','/judge/dashboard'])revalidatePath(p);}if(section==='leaderboard')revalidatePath('/participant/leaderboard');if(section==='problem-statements'){revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');}if(action==='registration'){revalidatePath('/admin/teams');revalidatePath('/admin/registrations');revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');}if(action==='settings'){revalidateTag('public-event-settings');revalidatePath('/');}revalidatePath('/admin/dashboard');
-if(createdRecordId)redirect('/admin/'+section+'?added='+createdRecordId);if(action==='override')redirect('/admin/leaderboard');}
+default:throw new Error('Unknown action');}fail(result.error);await recordActivity(user.id,action,{id:createdRecordId||id||str(f,'round_id')||str(f,'team_id'),target:str(f,'title')||str(f,'name')||str(f,'scope')||undefined,status:action==='registration'?str(f,'status'):undefined});if(action==='round'||action==='round_judge_limit'||action==='assignment'||action==='remove_assignment'||action==='remove_eligibility'){runInBackground(async()=>{await syncPublishedLeaderboards(adminClient() as unknown as Awaited<ReturnType<typeof db>>);});}}catch(e){const message=e instanceof z.ZodError?(e.issues[0]?.message||'Please check the entered details.'):e instanceof Error?e.message:'Unable to save changes. Please try again.';redirect('/admin/'+section+'?error='+encodeURIComponent(message.slice(0,240))+(addingRecord?'&add=1':''));}revalidatePath('/admin/'+section);if(section==='rounds'){for(const p of ['/admin/evaluations','/admin/leaderboard','/participant/leaderboard','/judge/rounds','/judge/evaluations','/judge/submissions','/judge/dashboard'])revalidatePath(p);}if(section==='leaderboard')revalidatePath('/participant/leaderboard');if(section==='problem-statements'){revalidatePath('/participant/dashboard');revalidatePath('/participant/problem-statements');}if(action==='registration'){revalidatePath('/admin/teams');revalidatePath('/admin/registrations');revalidatePath('/participant/register');revalidatePath('/participant/team');revalidatePath('/participant/dashboard');}if(action==='settings'){revalidateTag('public-event-settings');revalidatePath('/');revalidatePath('/admin','layout');revalidatePath('/admin/event-library');revalidatePath('/participant','layout');revalidatePath('/judge','layout');revalidatePath('/attendance','layout');}revalidatePath('/admin/dashboard');
+if(action==='settings'&&createdRecordId)redirect('/admin/event-library?created='+createdRecordId);if(createdRecordId)redirect('/admin/'+section+'?added='+createdRecordId);if(action==='override')redirect('/admin/leaderboard');}
 
 const roundSwitch=z.enum(['published','submissions_open','evaluation_open','completed']);
 const settingsSwitch=z.enum(['registration_open','individual_allowed','team_allowed','allow_edit','selection_open','allow_change','countdown_published']);
@@ -1045,4 +1046,85 @@ export async function updateAdminProfile(f:FormData):Promise<{ok:true;name:strin
   revalidatePath('/admin/profile');
   revalidatePath('/admin/dashboard');
   return {ok:true,name:nextName,avatarUrl:nextAvatarUrl};
+}
+
+export async function setLibraryEventStatus(
+  eventId:string,
+  status:EventLibraryStatus,
+):Promise<{ok:true;status:EventLibraryStatus}|{ok:false;error:string}>{
+  const {user}=await authorize('admin');
+  const parsedId=z.string().uuid().safeParse(eventId);
+  const parsedStatus=z.enum(['live','completed']).safeParse(status);
+  if(!parsedId.success||!parsedStatus.success){
+    return {ok:false,error:'Invalid event status request.'};
+  }
+
+  const service=adminClient();
+  const res=await service.rpc('set_library_event_status',{
+    target_id:parsedId.data,
+    target_status:parsedStatus.data,
+  });
+  if(res.error){
+    if(['PGRST202','42883','42P01'].includes(res.error.code||'')){
+      return {ok:false,error:'Event Library migration (021_event_library.sql) has not been applied yet.'};
+    }
+    return {ok:false,error:res.error.message||'Could not update event status.'};
+  }
+
+  await recordActivity(user.id,parsedStatus.data==='completed'?'event_completed':'event_restored_live',{
+    id:parsedId.data,
+    status:parsedStatus.data,
+  });
+
+  revalidateTag('public-event-settings');
+  revalidatePath('/');
+  revalidatePath('/admin','layout');
+  revalidatePath('/participant','layout');
+  revalidatePath('/judge','layout');
+  revalidatePath('/attendance','layout');
+  for(const path of [
+    '/admin/event-library','/admin/settings','/admin/dashboard','/admin/users',
+    '/admin/registrations','/admin/teams','/admin/attendance','/admin/problem-statements',
+    '/admin/rounds','/admin/judges','/admin/submissions','/admin/evaluations',
+    '/admin/leaderboard','/admin/feedbacks','/admin/support','/admin/announcements',
+    '/admin/logs','/admin/reports',
+  ]) revalidatePath(path);
+
+  return {ok:true,status:parsedStatus.data};
+}
+
+export async function getEventFolderContents(
+  eventId:string,
+):Promise<{ok:true;detail:EventLibraryFolderDetail}|{ok:false;error:string}>{
+  await authorize('admin');
+  const parsedId=z.string().uuid().safeParse(eventId);
+  if(!parsedId.success) return {ok:false,error:'Invalid event folder ID.'};
+  try{
+    const detail=await loadEventLibraryFolderDetail(parsedId.data);
+    if(!detail) return {ok:false,error:'Event folder not found.'};
+    return {ok:true,detail};
+  }catch(err){
+    return {ok:false,error:err instanceof Error?err.message:'Could not load event folder details.'};
+  }
+}
+
+export async function deleteCompletedLibraryEvent(
+  eventId:string,
+):Promise<{ok:true}|{ok:false;error:string}>{
+  const {user}=await authorize('admin');
+  const parsedId=z.string().uuid().safeParse(eventId);
+  if(!parsedId.success) return {ok:false,error:'Invalid event folder ID.'};
+  const service=adminClient();
+  const res=await service
+    .from('event_library')
+    .delete()
+    .eq('id',parsedId.data)
+    .eq('status','completed')
+    .select('id')
+    .maybeSingle();
+  if(res.error) return {ok:false,error:res.error.message||'Could not delete completed event folder.'};
+  if(!res.data) return {ok:false,error:'Only completed event folders can be deleted.'};
+  await recordActivity(user.id,'event_folder_deleted',{id:parsedId.data});
+  revalidatePath('/admin/event-library');
+  return {ok:true};
 }
