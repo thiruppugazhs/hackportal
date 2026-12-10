@@ -1,8 +1,8 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {createBrowserClient} from '@supabase/ssr';
-import {Bell,X} from 'lucide-react';
+import {Bell,Megaphone,X} from 'lucide-react';
 import {useRouter} from 'next/navigation';
 import {navigation} from '@/lib/navigation';
 import {notificationDelivery} from '@/lib/notification-delivery.mjs';
@@ -52,17 +52,22 @@ async function systemNotice(n: PortalNotice, role: string, userId: string) {
 export default function NotificationCenter({role, userId}: {role: string; userId: string}) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const announcementDialog = useRef<HTMLDialogElement>(null);
+  const announcementTitleId = useId();
   const [items, setItems] = useState<PortalNotice[]>([]);
   const [sessionUnread, setSessionUnread] = useState<Set<string>>(new Set());
   const [permission, setPermission] = useState('unknown');
   const [error, setError] = useState('');
   const [toast, setToast] = useState<PortalNotice | null>(null);
+  const [announcements, setAnnouncements] = useState<PortalNotice[]>([]);
+  const announcement = announcements[0];
   const refreshRef = useRef<() => void>(() => {});
   const unread = items.filter((n) => !n.notification_reads?.length).length;
 
   useEffect(() => {
     setItems([]);
     setToast(null);
+    setAnnouncements([]);
     const currentPermission = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
     setPermission(currentPermission);
     if (currentPermission === 'granted' && 'serviceWorker' in navigator) {
@@ -101,13 +106,21 @@ export default function NotificationCenter({role, userId}: {role: string; userId
         }
         setError('');
         const next = (data || []) as PortalNotice[];
+        const latestAnnouncement = first ? next.find(n => n.kind === 'announcement') : undefined;
+        const popupBatch: PortalNotice[] = [];
         for (const n of next) {
-          if (!seen.has(n.id) && !n.notification_reads?.length && (!first || new Date(n.created_at).getTime() >= started)) {
-            if (notificationDelivery(n.kind, role) === 'system') void systemNotice(n, role, userId);
-            else if (document.visibilityState === 'visible') setToast(n);
+          if (!seen.has(n.id) && !n.notification_reads?.length) {
+            const isNew = !first || Date.parse(n.created_at) >= started;
+            if (notificationDelivery(n.kind, role) === 'system') {
+              if (isNew || n === latestAnnouncement) popupBatch.push(n);
+              if (isNew) void systemNotice(n, role, userId);
+            } else if (isNew && document.visibilityState === 'visible') {
+              setToast(n);
+            }
           }
           seen.add(n.id);
         }
+        if (popupBatch.length) setAnnouncements(queue => [...queue, ...popupBatch.reverse()]);
         first = false;
         setItems(next);
       } catch {
@@ -150,6 +163,13 @@ export default function NotificationCenter({role, userId}: {role: string; userId
       refreshRef.current = () => {};
     };
   }, [role, userId]);
+
+  useEffect(() => {
+    const modal = announcementDialog.current;
+    if (!modal) return;
+    if (announcement && !modal.open) modal.showModal();
+    if (!announcement && modal.open) modal.close();
+  }, [announcement]);
 
   useEffect(() => {
     if (!toast) return;
@@ -205,6 +225,12 @@ export default function NotificationCenter({role, userId}: {role: string; userId
     const section = n.section;
     const allowed = navigation[role]?.some((x) => x[0] === section);
     router.push('/' + role + '/' + (allowed ? section : 'dashboard'));
+  }
+
+  function dismissAnnouncement() {
+    if (!announcement) return;
+    setAnnouncements(queue => queue.filter(n => n.id !== announcement.id));
+    void markRead([announcement]);
   }
 
   const showControls = role !== 'admin' && ['default', 'denied', 'granted'].includes(permission);
@@ -285,6 +311,29 @@ export default function NotificationCenter({role, userId}: {role: string; userId
             )}
           </div>
         </div>
+      </dialog>
+
+      <dialog
+        ref={announcementDialog}
+        className="announcement-popup"
+        aria-labelledby={announcementTitleId}
+        onCancel={event => {
+          event.preventDefault();
+          dismissAnnouncement();
+        }}
+      >
+        {announcement && (
+          <div className="announcement-popup-content">
+            <header className="announcement-popup-header">
+              <Megaphone size={24} aria-hidden="true" />
+              <button type="button" className="icon-button" aria-label="Close announcement" onClick={dismissAnnouncement}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            </header>
+            <h2 id={announcementTitleId}>{announcement.title}</h2>
+            <p>{announcement.body}</p>
+          </div>
+        )}
       </dialog>
 
       {toast && typeof document !== 'undefined' &&

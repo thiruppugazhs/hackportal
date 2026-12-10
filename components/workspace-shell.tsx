@@ -5,6 +5,7 @@ import {usePathname,useRouter} from 'next/navigation';
 import {Zap,ChevronRight,Menu,X,LogOut,Layers} from 'lucide-react';
 import {navigation} from '@/lib/navigation';
 import {logout,type PendingRoundFeedback} from '@/app/actions';
+import HackathonCountdown from './hackathon-countdown';
 import LiveRefresh from './live-refresh';
 import MandatoryFeedbackGate from './mandatory-feedback-gate';
 import NotificationCenter from './notification-center';
@@ -30,6 +31,6 @@ export default function WorkspaceShell({role,userId,name,avatarUrl=null,event,pe
  <form action={logout} className="sidebar-sign-out">
   <button className="btn secondary"><LogOut size={17} aria-hidden="true"/> Sign out</button>
  </form></aside>
- <div className="main"><header className="topbar row"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={()=>setMenuOpen(true)}><Menu size={20}/></button><div className="breadcrumb"><span>{label}</span><ChevronRight size={15}/><strong>{title}</strong></div></div><div className="account"><NotificationCenter role={role} userId={userId}/><ThemeToggle/><ProfileMenu role={role} name={name} label={label} initials={initials} avatarUrl={avatarUrl}/></div></header>
+ <div className="main"><header className="topbar row"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={()=>setMenuOpen(true)}><Menu size={20}/></button><div className="breadcrumb"><span>{label}</span><ChevronRight size={15}/><strong>{title}</strong></div></div><HackathonCountdown/><div className="account"><NotificationCenter role={role} userId={userId}/><ThemeToggle/><ProfileMenu role={role} name={name} label={label} initials={initials} avatarUrl={avatarUrl}/></div></header>
  <main className="content stack"><div className="page-heading"><span className="page-heading-icon"><ModuleIcon size={25} strokeWidth={1.8}/></span><div><h1>{title}</h1><p>{pageDescription}</p></div></div>{page==='dashboard'&&<section className="quick-access" aria-label="Quick access">{links.filter(([segment])=>quickModules[role]?.includes(segment)).map(([segment,text,Icon])=><Link key={segment} className="quick-link" prefetch={false} href={'/'+role+'/'+segment} onMouseEnter={()=>router.prefetch('/'+role+'/'+segment)}><span className="metric-icon"><Icon size={20}/></span><span><strong>{text}</strong></span><ChevronRight size={17} className="quick-chevron"/></Link>)}</section>}{children}</main></div><LiveRefresh role={role} section={page}/><MandatoryFeedbackGate role={role} initialPending={pendingFeedbacks}/></div>;
 }

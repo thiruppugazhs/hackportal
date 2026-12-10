@@ -155,7 +155,7 @@ export async function evaluate(f:FormData){
   for(const path of ['/judge/submissions','/judge/evaluations','/judge/history','/judge/dashboard','/admin/evaluations','/admin/leaderboard','/admin/feedbacks','/admin/dashboard'])revalidatePath(path);
   return {ok:true as const,message:mode==='submit'?'Evaluation submitted. Marks have been saved to the admin leaderboard.':'Draft saved. Submit the evaluation to include marks in the leaderboard.'};
 }
-export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',round_judge_limit:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string;code?:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
+export async function saveAdmin(f:FormData){const {client,user}=await authorize('admin');const action=str(f,'action');const id=str(f,'id');const section=({problem:'problem-statements',problem_publication:'problem-statements',problem_publish_all:'problem-statements',problem_unpublish_all:'problem-statements',problem_selection_gate:'problem-statements',round:'rounds',round_judge_limit:'rounds',registration:str(f,'source')==='requests'?'registrations':'teams',assignment:'rounds',eligibility:'rounds',remove_assignment:'rounds',remove_eligibility:'rounds',judge:'judges',judge_status:'judges',attendance_marker:'attendance',override:'leaderboard',publish:'leaderboard',unpublish:'leaderboard',announcement:'announcements',settings:'settings',countdown:'settings'} as Record<string,string>)[action]||'dashboard';let result:{error:{message:string;code?:string}|null}={error:null};let sendRegistrationConfirmation=false;let createdRecordId:string|undefined;const addingRecord=!id&&(action==='problem'||action==='round'||action==='attendance_marker');try{switch(action){
 case 'problem':{const value={title:str(f,'title'),category:str(f,'category'),description:str(f,'description'),outcomes:str(f,'outcomes'),reference_url:str(f,'reference_url'),capacity:z.number().int().positive().parse(num(f,'capacity'))};if(id){result=await client.from('problem_statements').update(value).eq('id',id);}
 else{
   const created=await client.from('problem_statements').insert(value).select('id').single();
@@ -266,6 +266,11 @@ case 'announcement': {
     result=await client.from('announcements').insert({...value,published:true});
   }
   break;
+}
+case 'countdown':{
+ const endsAt=date(f,'countdown_ends_at');
+ result=await client.from('event_settings').update({countdown_ends_at:endsAt}).eq('id',true).select('id').single();
+ break;
 }
 case 'settings':{const value:Record<string,string|number|boolean|null>={};for(const key of ['name','tagline','description','venue','email','timezone','rules','prizes','sponsors','timeline','faq'])value[key]=str(f,key);for(const key of ['registration_start','registration_end','event_date'])value[key]=date(f,key);value.min_team=num(f,'min_team');value.max_team=num(f,'max_team');result=await client.from('event_settings').update(value).eq('id',true);break;}
 case 'delete':{const table=z.enum(['problem_statements','rounds','announcements']).parse(str(f,'table'));result=await client.from(table).delete().eq('id',id);break;}
