@@ -8,6 +8,7 @@ import {
   Bell,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   FileText,
   FolderArchive,
   FolderOpen,
@@ -15,17 +16,15 @@ import {
   Layers,
   Loader2,
   MapPin,
+  MessageSquareText,
   Plus,
   Radio,
-  Trash2,
+  Trophy,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
-import {
-  deleteCompletedLibraryEvent,
-  getEventFolderContents,
-  setLibraryEventStatus,
-} from '@/app/actions';
+import {getEventFolderContents, setLibraryEventStatus} from '@/app/actions';
 import type {
   EventLibraryFolder,
   EventLibraryFolderDetail,
@@ -33,7 +32,17 @@ import type {
 } from '@/lib/event-library';
 import TeamAvatar from './team-avatar';
 
-type FolderTab = 'overview' | 'teams' | 'participants' | 'staff' | 'rounds' | 'announcements';
+type FolderTab =
+  | 'overview'
+  | 'registrations'
+  | 'leaderboard'
+  | 'attendance'
+  | 'participants'
+  | 'staff'
+  | 'rounds'
+  | 'submissions'
+  | 'feedbacks'
+  | 'announcements';
 
 function formatDate(iso?: string | null, tz = 'Asia/Kolkata'): string {
   if (!iso) return 'Not scheduled';
@@ -69,7 +78,6 @@ export default function AdminEventLibrary({
     id: string;
     targetStatus: EventLibraryStatus;
   } | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(
     createdId ? 'Event created and added to the Event Library as Live.' : null,
@@ -121,11 +129,11 @@ export default function AdminEventLibrary({
       setConfirmAction(null);
       if (targetStatus === 'completed') {
         setStatusNotice(
-          `"${folder.name}" is now Completed. All event data (participants, judges, teams, rounds, submissions, evaluations, and settings) has been archived into this folder and cleared from active modules.`,
+          `"${folder.name}" is now Completed. All event data (registrations, teams, participants, judges, attendance, leaderboard, submissions, evaluations, feedbacks, support, and settings) is safely preserved inside this folder and removed from active modules.`,
         );
       } else {
         setStatusNotice(
-          `"${folder.name}" is now Live. All stored participants, judges, teams, rounds, submissions, evaluations, and settings have been restored to the website.`,
+          `"${folder.name}" is now Live. All stored data inside this folder has been restored back to the website.`,
         );
       }
       if (openFolderId === folder.id) {
@@ -136,31 +144,12 @@ export default function AdminEventLibrary({
     });
   };
 
-  const handleDeleteFolder = (folder: EventLibraryFolder) => {
-    setStatusError(null);
-    setStatusNotice(null);
-    startMutating(async () => {
-      const res = await deleteCompletedLibraryEvent(folder.id);
-      if (!res.ok) {
-        setStatusError(res.error);
-        return;
-      }
-      setConfirmDeleteId(null);
-      if (openFolderId === folder.id) {
-        setOpenFolderId(null);
-        setFolderDetail(null);
-      }
-      setStatusNotice(`Deleted archived folder "${folder.name}".`);
-      router.refresh();
-    });
-  };
-
   if (migrationMissing) {
     return (
       <section className="card stack">
         <h2>Event Library database setup required</h2>
         <p className="muted">
-          Apply <code>supabase/migrations/021_event_library.sql</code> in your Supabase SQL Editor to enable Event Library folders, archiving, and live restoration.
+          Apply <code>supabase/migrations/021_event_library.sql</code> and <code>023_event_library_safeupdate_fix.sql</code> in your Supabase SQL Editor to enable Event Library folders, archiving, and live restoration.
         </p>
       </section>
     );
@@ -178,8 +167,8 @@ export default function AdminEventLibrary({
           </div>
           <p className="muted">
             {liveFolder
-              ? 'Mark an event Completed to archive all participants, judges, teams, and module data inside its folder and reset the portal. Set any completed event back to Live to restore everything.'
-              : 'Create a new event in Settings or switch any completed event folder below back to Live to restore its data onto the website.'}
+              ? 'Event folders are permanently preserved. Setting an event to Completed stores all registrations, teams, participants, judges, leaderboard, submissions, evaluations, and logs inside its folder and clears active modules. Switch back to Live anytime to restore everything.'
+              : 'Create a new event in Settings or switch any completed event folder below back to Live to restore all of its stored data onto the website.'}
           </p>
         </div>
         <Link className="btn" href="/admin/settings">
@@ -216,7 +205,6 @@ export default function AdminEventLibrary({
           {folders.map((folder) => {
             const isLive = folder.status === 'live';
             const isConfirming = confirmAction?.id === folder.id;
-            const isDeleting = confirmDeleteId === folder.id;
             const isOpened = openFolderId === folder.id;
 
             return (
@@ -291,10 +279,7 @@ export default function AdminEventLibrary({
                       type="button"
                       className={`event-status-opt ${isLive ? 'is-active is-live' : ''}`}
                       disabled={isMutating || isLive}
-                      onClick={() => {
-                        setConfirmDeleteId(null);
-                        setConfirmAction({id: folder.id, targetStatus: 'live'});
-                      }}
+                      onClick={() => setConfirmAction({id: folder.id, targetStatus: 'live'})}
                     >
                       Live
                     </button>
@@ -302,10 +287,7 @@ export default function AdminEventLibrary({
                       type="button"
                       className={`event-status-opt ${!isLive ? 'is-active is-completed' : ''}`}
                       disabled={isMutating || !isLive}
-                      onClick={() => {
-                        setConfirmDeleteId(null);
-                        setConfirmAction({id: folder.id, targetStatus: 'completed'});
-                      }}
+                      onClick={() => setConfirmAction({id: folder.id, targetStatus: 'completed'})}
                     >
                       Completed
                     </button>
@@ -316,10 +298,10 @@ export default function AdminEventLibrary({
                   <div className="event-confirm-box" role="alert">
                     <p>
                       {confirmAction.targetStatus === 'completed'
-                        ? 'Mark as Completed? All active participants, judges, teams, attendance, problems, rounds, submissions, evaluations, leaderboards, feedbacks, support tickets, and logs will be stored inside this folder and removed from live modules.'
+                        ? 'Mark as Completed? Everything (registrations, teams, participants, judges, attendance, leaderboard, rounds, submissions, evaluations, feedbacks, support, and logs) will be stored permanently inside this folder and removed from active modules. Click Live anytime to restore.'
                         : liveFolder && liveFolder.id !== folder.id
-                          ? `Set "${folder.name}" as Live? The currently live event ("${liveFolder.name}") will be archived to its folder first, and all data stored inside "${folder.name}" will be restored onto the website.`
-                          : `Set "${folder.name}" as Live? All archived participants, judges, teams, rounds, submissions, evaluations, and settings will be restored to the website.`}
+                          ? `Set "${folder.name}" as Live? The currently live event ("${liveFolder.name}") will be archived into its folder first, and all stored data inside "${folder.name}" will be restored to the website.`
+                          : `Set "${folder.name}" as Live? All stored registrations, participants, judges, teams, leaderboard, rounds, submissions, evaluations, and settings will be restored to the website.`}
                     </p>
                     <div className="event-confirm-actions">
                       <button
@@ -334,7 +316,7 @@ export default function AdminEventLibrary({
                             Processing…
                           </>
                         ) : confirmAction.targetStatus === 'completed' ? (
-                          'Confirm Completed & Archive'
+                          'Confirm Completed'
                         ) : (
                           'Confirm Restore to Live'
                         )}
@@ -351,30 +333,6 @@ export default function AdminEventLibrary({
                   </div>
                 )}
 
-                {isDeleting && (
-                  <div className="event-confirm-box is-danger" role="alert">
-                    <p>Permanently delete the archived folder &ldquo;{folder.name}&rdquo; and its stored snapshot? This cannot be undone.</p>
-                    <div className="event-confirm-actions">
-                      <button
-                        type="button"
-                        className="btn danger"
-                        disabled={isMutating}
-                        onClick={() => handleDeleteFolder(folder)}
-                      >
-                        {isMutating ? 'Deleting…' : 'Delete folder'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn secondary"
-                        disabled={isMutating}
-                        onClick={() => setConfirmDeleteId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 <div className="event-folder-footer">
                   <button
                     type="button"
@@ -384,20 +342,9 @@ export default function AdminEventLibrary({
                     <FolderOpen size={15} aria-hidden="true" />
                     {isOpened ? 'Close folder' : 'Open folder'}
                   </button>
-                  {!isLive && (
-                    <button
-                      type="button"
-                      className="event-folder-delete-btn"
-                      onClick={() => {
-                        setConfirmAction(null);
-                        setConfirmDeleteId(isDeleting ? null : folder.id);
-                      }}
-                      title="Delete archived folder"
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                      Delete
-                    </button>
-                  )}
+                  <span className="muted" style={{fontSize: 12}}>
+                    {isLive ? 'Active on website' : 'Protected archive'}
+                  </span>
                 </div>
               </article>
             );
@@ -411,7 +358,9 @@ export default function AdminEventLibrary({
             <div className="event-inspector-title">
               <FolderOpen size={20} aria-hidden="true" />
               <div>
-                <span className="muted" style={{fontSize: 12}}>Event Library Folder</span>
+                <span className="muted" style={{fontSize: 12}}>
+                  Event Library Folder
+                </span>
                 <h2>{folderDetail?.folder.name || folders.find((f) => f.id === openFolderId)?.name}</h2>
               </div>
               {folderDetail && (
@@ -451,11 +400,15 @@ export default function AdminEventLibrary({
               <div className="event-inspector-tabs" role="tablist">
                 {(
                   [
-                    ['overview', 'Overview & Settings', FileText],
-                    ['teams', `Teams (${folderDetail.teams.length})`, Users],
+                    ['overview', 'Overview', FileText],
+                    ['registrations', `Registrations & Teams (${folderDetail.teams.length})`, ClipboardCheck],
+                    ['leaderboard', `Leaderboard (${folderDetail.leaderboard.length})`, Trophy],
+                    ['attendance', `Attendance (${folderDetail.teams.filter((t) => t.checkedIn).length})`, UserCheck],
                     ['participants', `Participants (${folderDetail.participants.length})`, Users],
                     ['staff', `Judges & Staff (${folderDetail.judges.length + folderDetail.attendanceMarkers.length})`, Gavel],
                     ['rounds', `Problems & Rounds (${folderDetail.problems.length + folderDetail.rounds.length})`, Layers],
+                    ['submissions', `Submissions & Evals (${folderDetail.submissions.length + folderDetail.evaluations.length})`, FileText],
+                    ['feedbacks', `Feedbacks & Support (${folderDetail.feedbacks.length + folderDetail.supportTickets.length})`, MessageSquareText],
                     ['announcements', `Announcements (${folderDetail.announcements.length})`, Bell],
                   ] as const
                 ).map(([key, label, Icon]) => (
@@ -509,7 +462,7 @@ export default function AdminEventLibrary({
                     <div>
                       <dt>Stored records summary</dt>
                       <dd>
-                        {folderDetail.submissionsCount} submissions · {folderDetail.evaluationsCount} evaluations · {folderDetail.feedbacksCount} feedbacks · {folderDetail.supportTicketsCount} support tickets
+                        {folderDetail.teams.length} teams · {folderDetail.submissionsCount} submissions · {folderDetail.evaluationsCount} evaluations · {folderDetail.feedbacksCount} feedbacks · {folderDetail.supportTicketsCount} support tickets
                       </dd>
                     </div>
                     <div>
@@ -543,9 +496,9 @@ export default function AdminEventLibrary({
                 </div>
               )}
 
-              {activeTab === 'teams' && (
+              {activeTab === 'registrations' && (
                 folderDetail.teams.length === 0 ? (
-                  <p className="muted">No teams recorded in this event folder.</p>
+                  <p className="muted">No registrations or teams stored in this event folder.</p>
                 ) : (
                   <div className="table-wrap">
                     <table>
@@ -557,7 +510,8 @@ export default function AdminEventLibrary({
                           <th>Members</th>
                           <th>Problem</th>
                           <th>Status</th>
-                          <th>Check-in</th>
+                          <th>Payment</th>
+                          <th>Registered</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -571,16 +525,105 @@ export default function AdminEventLibrary({
                             </td>
                             <td>{t.code}</td>
                             <td className="team-status">{t.kind}</td>
-                            <td>{t.memberCount}</td>
+                            <td>
+                              {t.memberCount}
+                              {t.members.length > 0 ? ` (${t.members.map((m) => m.name).join(', ')})` : ''}
+                            </td>
                             <td>{t.problemTitle || '—'}</td>
                             <td className="team-status">{t.status.replaceAll('_', ' ')}</td>
-                            <td>{t.checkedIn ? 'Checked in' : 'Not checked in'}</td>
+                            <td>{t.paid ? `Paid (${formatInr(t.paidAmountPaise)})` : 'Unpaid'}</td>
+                            <td>{formatDate(t.createdAt, folderDetail.folder.settings.timezone)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 )
+              )}
+
+              {activeTab === 'leaderboard' && (
+                folderDetail.leaderboard.length === 0 ? (
+                  <p className="muted">No leaderboard standings stored in this event folder yet.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Rank</th>
+                          <th>Team</th>
+                          <th>ID</th>
+                          {folderDetail.leaderboardRounds.map((r) => (
+                            <th key={r.id}>{r.name}</th>
+                          ))}
+                          <th>Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {folderDetail.leaderboard.map((row) => (
+                          <tr key={row.id}>
+                            <td>
+                              <strong>{row.rank ? `#${row.rank}` : '—'}</strong>
+                            </td>
+                            <td>
+                              <span className="team-identity-inline">
+                                <TeamAvatar avatarId={row.avatar} teamName={row.name} size="xs" />
+                                <span>{row.name}</span>
+                              </span>
+                            </td>
+                            <td>{row.code}</td>
+                            {folderDetail.leaderboardRounds.map((r) => {
+                              const score = row.roundScores[r.id];
+                              return <td key={r.id}>{score !== null && score !== undefined ? score : '—'}</td>;
+                            })}
+                            <td>
+                              <strong>{row.total}</strong>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              )}
+
+              {activeTab === 'attendance' && (
+                (() => {
+                  const checkedIn = folderDetail.teams.filter((t) => t.checkedIn);
+                  if (checkedIn.length === 0) {
+                    return <p className="muted">No checked-in teams stored in this event folder.</p>;
+                  }
+                  return (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Team</th>
+                            <th>ID</th>
+                            <th>Participants</th>
+                            <th>Checked in at</th>
+                            <th>Marked by</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {checkedIn.map((t) => (
+                            <tr key={t.id}>
+                              <td>
+                                <span className="team-identity-inline">
+                                  <TeamAvatar avatarId={t.avatar} teamName={t.name} size="xs" />
+                                  <span>{t.name}</span>
+                                </span>
+                              </td>
+                              <td>{t.code}</td>
+                              <td>{t.members.map((m) => m.name).join(', ') || '—'}</td>
+                              <td>{formatDate(t.checkedInAt, folderDetail.folder.settings.timezone)}</td>
+                              <td>{t.checkedInBy || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()
               )}
 
               {activeTab === 'participants' && (
@@ -727,6 +770,152 @@ export default function AdminEventLibrary({
                               <td>{r.submissionsCount}</td>
                               <td>{r.evaluationsCount}</td>
                               <td>{r.completed ? 'Completed' : 'Active'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'submissions' && (
+                <div className="stack">
+                  <h4>Submissions ({folderDetail.submissions.length})</h4>
+                  {folderDetail.submissions.length === 0 ? (
+                    <p className="muted">No submissions stored in this event folder.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Team</th>
+                            <th>Round</th>
+                            <th>Project</th>
+                            <th>Files</th>
+                            <th>Status</th>
+                            <th>Updated</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {folderDetail.submissions.map((s) => (
+                            <tr key={s.id}>
+                              <td>
+                                {s.teamName} ({s.teamCode})
+                              </td>
+                              <td>{s.roundName}</td>
+                              <td>{s.title}</td>
+                              <td>{s.fileCount}</td>
+                              <td className="team-status">{s.status}</td>
+                              <td>{formatDate(s.updatedAt, folderDetail.folder.settings.timezone)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <h4>Evaluations ({folderDetail.evaluations.length})</h4>
+                  {folderDetail.evaluations.length === 0 ? (
+                    <p className="muted">No evaluations stored in this event folder.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Team</th>
+                            <th>Round</th>
+                            <th>Judge</th>
+                            <th>Marks</th>
+                            <th>Status</th>
+                            <th>Remarks</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {folderDetail.evaluations.map((e) => (
+                            <tr key={e.id}>
+                              <td>{e.teamName}</td>
+                              <td>{e.roundName}</td>
+                              <td>{e.judgeName}</td>
+                              <td>
+                                <strong>
+                                  {e.marks} / {e.maxMarks}
+                                </strong>
+                              </td>
+                              <td>{e.submitted ? 'Submitted' : 'Draft'}</td>
+                              <td>{e.remarks || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'feedbacks' && (
+                <div className="stack">
+                  <h4>Round feedbacks ({folderDetail.feedbacks.length})</h4>
+                  {folderDetail.feedbacks.length === 0 ? (
+                    <p className="muted">No feedbacks stored in this event folder.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Team</th>
+                            <th>Round</th>
+                            <th>Problem</th>
+                            <th>Difficulty</th>
+                            <th>Judge</th>
+                            <th>Event</th>
+                            <th>Platform</th>
+                            <th>Comments</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {folderDetail.feedbacks.map((fb) => (
+                            <tr key={fb.id}>
+                              <td>{fb.teamName}</td>
+                              <td>{fb.roundName}</td>
+                              <td>{fb.problemRating}/5</td>
+                              <td className="team-status">{fb.difficulty.replaceAll('_', ' ')}</td>
+                              <td>{fb.judgeRating}/5</td>
+                              <td>{fb.hackathonRating}/5</td>
+                              <td>{fb.platformRating}/5</td>
+                              <td>{fb.comments || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <h4>Support requests ({folderDetail.supportTickets.length})</h4>
+                  {folderDetail.supportTickets.length === 0 ? (
+                    <p className="muted">No support requests stored in this event folder.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Subject</th>
+                            <th>Participant</th>
+                            <th>Team</th>
+                            <th>Topic</th>
+                            <th>Messages</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {folderDetail.supportTickets.map((st) => (
+                            <tr key={st.id}>
+                              <td>{st.subject}</td>
+                              <td>{st.participantName}</td>
+                              <td>{st.teamName || '—'}</td>
+                              <td className="team-status">{st.category}</td>
+                              <td>{st.messageCount}</td>
+                              <td className="team-status">{st.status}</td>
                             </tr>
                           ))}
                         </tbody>

@@ -36,6 +36,17 @@ test('settings form uses Create event button and migration defines archive/resto
   assert.match(migrationSource, /create or replace function public\.set_library_event_status/);
   assert.match(migrationSource, /create or replace function public\.restore_event_snapshot/);
   assert.match(migrationSource, /delete from public\.profiles where role <> 'admin'/);
+
+  // Every DELETE in Event Library migrations must include a WHERE clause for Supabase pg_safeupdate.
+  for (const file of ['021_event_library.sql', '023_event_library_safeupdate_fix.sql']) {
+    const sql = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', file), 'utf8');
+    const bareDeletes = sql.match(/delete\s+from\s+public\.[a-z_]+\s*;/gi) || [];
+    assert.deepEqual(bareDeletes, [], `${file} must not contain bare DELETE statements without WHERE`);
+  }
+
+  // Event library folders cannot be deleted via UI or server actions.
+  const actionsSource = fs.readFileSync(path.join(process.cwd(), 'app', 'actions.ts'), 'utf8');
+  assert.doesNotMatch(actionsSource, /deleteCompletedLibraryEvent/);
 });
 
 test('reports API supports PDF, CSV, and JSON formats', () => {

@@ -1119,24 +1119,3 @@ export async function getEventFolderContents(
     return {ok:false,error:err instanceof Error?err.message:'Could not load event folder details.'};
   }
 }
-
-export async function deleteCompletedLibraryEvent(
-  eventId:string,
-):Promise<{ok:true}|{ok:false;error:string}>{
-  const {user}=await authorize('admin');
-  const parsedId=z.string().uuid().safeParse(eventId);
-  if(!parsedId.success) return {ok:false,error:'Invalid event folder ID.'};
-  const service=adminClient();
-  const res=await service
-    .from('event_library')
-    .delete()
-    .eq('id',parsedId.data)
-    .eq('status','completed')
-    .select('id')
-    .maybeSingle();
-  if(res.error) return {ok:false,error:res.error.message||'Could not delete completed event folder.'};
-  if(!res.data) return {ok:false,error:'Only completed event folders can be deleted.'};
-  await recordActivity(user.id,'event_folder_deleted',{id:parsedId.data});
-  revalidatePath('/admin/event-library');
-  return {ok:true};
-}

@@ -107,28 +107,28 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  delete from public.notification_reads;
-  delete from public.portal_notifications;
-  delete from public.audit_logs;
-  delete from public.support_messages;
-  delete from public.support_tickets;
-  delete from public.round_feedbacks;
-  delete from public.evaluations;
-  delete from public.score_overrides;
-  delete from public.submission_files;
-  delete from public.submissions;
-  delete from public.team_attendance;
-  delete from public.registration_confirmation_emails;
-  delete from public.registration_payments;
-  delete from public.problem_selections;
-  delete from public.round_teams;
-  delete from public.judge_assignments;
-  delete from public.team_members;
-  delete from public.teams;
-  delete from public.problem_statements;
-  delete from public.rounds;
-  delete from public.leaderboard_publications;
-  delete from public.announcements;
+  delete from public.notification_reads where true;
+  delete from public.portal_notifications where true;
+  delete from public.audit_logs where true;
+  delete from public.support_messages where true;
+  delete from public.support_tickets where true;
+  delete from public.round_feedbacks where true;
+  delete from public.evaluations where true;
+  delete from public.score_overrides where true;
+  delete from public.submission_files where true;
+  delete from public.submissions where true;
+  delete from public.team_attendance where true;
+  delete from public.registration_confirmation_emails where true;
+  delete from public.registration_payments where true;
+  delete from public.problem_selections where true;
+  delete from public.round_teams where true;
+  delete from public.judge_assignments where true;
+  delete from public.team_members where true;
+  delete from public.teams where true;
+  delete from public.problem_statements where true;
+  delete from public.rounds where true;
+  delete from public.leaderboard_publications where true;
+  delete from public.announcements where true;
   delete from public.profiles where role <> 'admin';
 end;
 $$;
@@ -370,7 +370,7 @@ begin
   end if;
 
   -- Clear trigger-generated side effects from bulk inserts above, then restore exact archived records.
-  delete from public.registration_confirmation_emails;
+  delete from public.registration_confirmation_emails where true;
   if jsonb_typeof(payload->'registration_confirmation_emails') = 'array' then
     insert into public.registration_confirmation_emails
     select r.*
@@ -379,7 +379,7 @@ begin
     on conflict (team_id) do nothing;
   end if;
 
-  delete from public.audit_logs;
+  delete from public.audit_logs where true;
   if jsonb_typeof(payload->'audit_logs') = 'array' then
     insert into public.audit_logs
     select r.*
@@ -388,8 +388,8 @@ begin
     on conflict (id) do nothing;
   end if;
 
-  delete from public.notification_reads;
-  delete from public.portal_notifications;
+  delete from public.notification_reads where true;
+  delete from public.portal_notifications where true;
   if jsonb_typeof(payload->'portal_notifications') = 'array' then
     insert into public.portal_notifications
     select r.*
