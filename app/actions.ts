@@ -8,7 +8,7 @@ import { buildPublishedLeaderboard,calculate,leaderboardRoster,leaderboardSnapsh
 import {otpDigest,sendOtp} from '@/lib/email-otp';
 import {deliverRegistrationConfirmation} from '@/lib/registration-confirmation';
 import {recordActivity} from '@/lib/activity';
-import {validateRegistration,registrationError} from '@/lib/registration-validation.mjs';
+import {validateRegistration,registrationError,registrationAvailability} from '@/lib/registration-validation.mjs';
 import {validateMarks,evaluationError,parseJudgeLimit,isJudgeLimitReached} from '@/lib/evaluation-validation.mjs';
 import {parseTicketInput} from '@/lib/ticket-token.mjs';
 import {isValidTeamAvatar} from '@/lib/team-avatars.mjs';
@@ -80,6 +80,13 @@ export async function register(f:FormData){
     });
     data=fallback.data;
     error=fallback.error;
+  }
+  if(error?.message==='Registration closed'){
+    const {data:settings}=await client.from('event_settings')
+      .select('registration_open,registration_start,registration_end,individual_allowed,team_allowed')
+      .eq('id',true).maybeSingle();
+    const availability=registrationAvailability(settings);
+    if(!availability.open)return {ok:false as const,error:availability.message,fields:{}};
   }
   if(error||!data)return {ok:false as const,error:registrationError(error),fields:{}};
   revalidatePath('/participant/register');
